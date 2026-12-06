@@ -535,12 +535,13 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
         return notes;
     };
 
-    const uploadStatement = async (file) => {
-        if (!file) return;
+    const uploadStatement = async (files) => {
+        if (!files?.length) return;
         setBusy('reading'); setError(''); setStatement(null);
         try {
             const form = new FormData();
-            form.append('file', file);
+            // 여러 장을 한 요청으로 보내야 백엔드가 같은 거래처·같은 날짜 장을 한 전표로 묶는다.
+            for (const file of files) form.append('file', file);
             const res = await fetch('/api/erp-receiving/admin/statement', { method: 'POST', body: form });
             if (!res.ok) throw new Error(await readError(res));
             const data = await res.json();
@@ -947,8 +948,8 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
                     )}
                     {/* ── 거래명세서 올리기: 읽은 내용으로 아래 격자를 채운다. 저장은 사람이 확인한 뒤 기존 흐름 ── */}
                     <div style={{ display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap', marginBottom: '12px' }}>
-                        <input ref={statementInputRef} type="file" accept=".pdf,image/*" style={{ display: 'none' }}
-                            onChange={e => uploadStatement(e.target.files?.[0])} />
+                        <input ref={statementInputRef} type="file" accept=".pdf,image/*" multiple style={{ display: 'none' }}
+                            onChange={e => uploadStatement([...(e.target.files || [])])} />
                         <button className="action-btn" disabled={!!busy}
                             onClick={() => statementInputRef.current?.click()}>
                             {busy === 'reading' ? '명세서 읽는 중…(쪽당 수십 초)' : '거래명세서 올리기'}
