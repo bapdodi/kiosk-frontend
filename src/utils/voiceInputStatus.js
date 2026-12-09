@@ -33,7 +33,7 @@ export function microphoneWarning({ now, startedAt, lastFrameAt, lastSignalAt, m
 
 /** Suppresses idle shop noise from streaming while keeping leading syllables and trailing silence intact. */
 export class SpeechGate {
-    constructor({ threshold = 0.004, hangoverMs = 1200, preRollChunks = 3 } = {}) {
+    constructor({ threshold = 0.005, hangoverMs = 750, preRollChunks = 2 } = {}) {
         Object.assign(this, { threshold, hangoverMs, preRollChunks });
         this.open = false;
         this.lastSpeechAt = 0;

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveVoiceDestination, resolveVoiceCategory, resolveVoiceImage } from './voiceNavigation.js';
+import { resolveVoiceDestination, resolveVoiceCategory, resolveVoiceImage, shouldSilenceVoiceTool } from './voiceNavigation.js';
 
 test('back closes the visible cart before its underlying product, while explicit list navigation always leaves detail', () => {
     assert.equal(resolveVoiceDestination({ cartOpen: true, productOpen: true }, 'back'), 'product');
@@ -26,4 +26,14 @@ test('photos wrap in either direction, use one-based spoken numbers and reject n
     assert.equal(resolveVoiceImage('select', 2, 0, 2), 1);
     assert.throws(() => resolveVoiceImage('select', 3, 0, 2));
     assert.throws(() => resolveVoiceImage('next', undefined, 0, 0));
+});
+
+test('silences successful UI navigation/selection and non-empty browse searches, but speaks on problems or questions', () => {
+    assert.equal(shouldSilenceVoiceTool('select_category', {}, { screen: 'products' }), true);
+    assert.equal(shouldSilenceVoiceTool('select_customer', {}, { selected: true }), true);
+    assert.equal(shouldSilenceVoiceTool('select_category', {}, { error: '없는 분류' }), false);
+    assert.equal(shouldSilenceVoiceTool('search_products', { query: '엘보', silent: true }, { products: [{ productId: '10' }] }), true);
+    assert.equal(shouldSilenceVoiceTool('search_products', { query: '없는것', silent: true }, { products: [] }), false);
+    assert.equal(shouldSilenceVoiceTool('search_products', { query: '엘보', silent: false }, { products: [{ productId: '10' }] }), false);
+    assert.equal(shouldSilenceVoiceTool('add_to_cart', {}, { added: true }), false);
 });

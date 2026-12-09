@@ -68,10 +68,14 @@ const imageTwo='data:image/svg+xml;base64,'+Buffer.from('<svg xmlns="http://www.
  await calls([{id:'customerSearch',name:'search_customers',args:{query:'동광'}}]);
  assert.equal((await result('customerSearch')).customers[0].name,'동광설비');
  await calls([{id:'customerSelect',name:'select_customer',args:{customerCode:mobile?'1196':'10'}}]);
+ assert.equal(await scheduling('customerSelect'),'SILENT');
  await page.waitForSelector(mobile?'.mobile-header-right .cart-voice-button':cartButton);
  assert.equal(await page.$('.voice-order-dialog'),null);
  assert.equal(await page.$('.voice-order-launch'),null);
- await calls([{id:'s1',name:'search_products',args:{query:'엘보'}}]);
+ await calls([{id:'sEmpty',name:'search_products',args:{query:'없는상품XYZ',silent:true}}]);
+ assert.equal(await scheduling('sEmpty'),'WHEN_IDLE');
+ await calls([{id:'s1',name:'search_products',args:{query:'엘보',silent:true}}]);
+ assert.equal(await scheduling('s1'),'SILENT');
  await page.waitForSelector('.product-card');
  await calls([{id:'o1',name:'get_product_options',args:{productId:'10'}}]);
  const detail=mobile?'.mp-page':'.product-detail-view';
