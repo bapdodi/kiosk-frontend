@@ -1,3 +1,13 @@
+export const SILENT_UI_TOOLS = new Set([
+    'navigate_screen',
+    'select_category',
+    'open_list_product',
+    'select_product_option',
+    'update_product_selection',
+    'show_product_image',
+    'scroll_screen',
+]);
+
 /** Only customer screens are reachable; navigation never clears the draft or submits it. */
 export function resolveVoiceDestination(state, target) {
     if (!['products', 'cart', 'buyer', 'review', 'welcome', 'back'].includes(target)) throw new Error('이동할 주문 화면을 다시 말씀해 주세요.');

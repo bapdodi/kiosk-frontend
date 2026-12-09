@@ -1,4 +1,5 @@
-import { pcm16Level, microphoneWarning } from './voiceInputStatus';
+import { pcm16Level, microphoneWarning, SpeechGate } from './voiceInputStatus';
+import { SILENT_UI_TOOLS } from './voiceNavigation';
 
 /** Owns every microphone/socket/audio resource for one customer; close() is safe during startup. */
 export class LiveOrderSession {
@@ -11,6 +12,7 @@ export class LiveOrderSession {
         this.nextAudio = 0;
         this.muted = false;
         this.logged = false;
+        this.speechGate = new SpeechGate();
         this.sessionLog = {
             customerName: '',
             status: 'connecting',
@@ -125,11 +127,15 @@ export class LiveOrderSession {
                     this.lastMeterAt = now;
                     this.onInputStatus?.({ level: Math.min(1, Math.sqrt(rms) * 3), warning: this.inputWarning(now) });
                 }
-                // Send short chunks; socket errors end capture instead of retrying old audio.
+                // Gate background silence locally while preserving pre-roll and natural hangover.
                 try {
-                    let binary = '';
-                    new Uint8Array(data).forEach(byte => { binary += String.fromCharCode(byte); });
-                    connection.sendRealtimeInput({ audio: { data: btoa(binary), mimeType: 'audio/pcm;rate=16000' } });
+                    const { chunks, endStream } = this.speechGate.push(data, rms, now);
+                    for (const chunk of chunks) {
+                        let binary = '';
+                        new Uint8Array(chunk).forEach(byte => { binary += String.fromCharCode(byte); });
+                        connection.sendRealtimeInput({ audio: { data: btoa(binary), mimeType: 'audio/pcm;rate=16000' } });
+                    }
+                    if (endStream) connection.sendRealtimeInput({ audioStreamEnd: true });
                 } catch { this.fail('음성 전송이 끊겼습니다. 다시 시작해 주세요.'); }
             };
             this.deadline = setTimeout(() => this.fail('AI 대화 시간이 끝났습니다. 주문 내역을 확인하거나 다시 시작해 주세요.'),
@@ -144,7 +150,7 @@ export class LiveOrderSession {
             navigator.mediaDevices.addEventListener?.('devicechange', this.deviceChange);
             this.sessionLog.status = 'listening';
             this.onState('listening');
-            connection.sendClientContent({ turns: [{ role: 'user', parts: [{ text: 'AI 음성 주문을 시작합니다. get_screen으로 현재 화면을 확인하고 상호 선택이 없으면 상호 또는 비회원 여부부터 물어보세요. 기존 화면을 조작하며 주문 완료까지 도와주세요.' }] }], turnComplete: true });
+            connection.sendClientContent({ turns: [{ role: 'user', parts: [{ text: 'AI 음성 주문을 시작합니다. get_screen으로 현재 화면을 확인하고 상호가 없으면 "상호 말씀해 주세요."라고만 짧게 묻고, 이미 있으면 "말씀하세요."라고만 짧게 답하세요. 불필요한 말 없이 요청대로 동작하세요.' }] }], turnComplete: true });
         } catch (error) {
             if (!this.closed) this.fail(error.name === 'NotAllowedError'
                 ? '마이크 사용을 허용한 뒤 다시 시작해 주세요.'
@@ -207,7 +213,10 @@ export class LiveOrderSession {
     finishUtterance() {
         if (this.closed || this.finishWhenTurnEnds || !this.connection) return;
         this.audio.resume().catch(() => {});
-        try { this.connection.sendRealtimeInput({ audioStreamEnd: true }); }
+        try {
+            this.speechGate.close();
+            this.connection.sendRealtimeInput({ audioStreamEnd: true });
+        }
         catch { this.fail('음성 전송이 끊겼습니다. 통화를 다시 시작해 주세요.'); }
     }
     receive(message) {
@@ -248,7 +257,11 @@ export class LiveOrderSession {
                         const result = await pending;
                         if (this.closed || this.cancelledCalls.has(call.id)) continue;
                         this.recordTool(call.name, call.args, result);
-                        responses.push({ id: call.id, name: call.name, response: { result } });
+                        const entry = { id: call.id, name: call.name, response: { result } };
+                        if (SILENT_UI_TOOLS.has(call.name)) {
+                            entry.scheduling = result?.error ? 'WHEN_IDLE' : 'SILENT';
+                        }
+                        responses.push(entry);
                         if (result?.submitted === true || result?.endCall === true) {
                             this.beginCompletion();
                         }
@@ -282,7 +295,7 @@ export class LiveOrderSession {
     setMuted(muted) {
         this.muted = muted;
         this.stream?.getAudioTracks().forEach(track => { track.enabled = !muted; });
-        if (muted) this.connection?.sendRealtimeInput({ audioStreamEnd: true });
+        if (muted && this.speechGate.close()) this.connection?.sendRealtimeInput({ audioStreamEnd: true });
     }
     stopAudio() {
         this.sources.forEach(source => { try { source.stop(); } catch { /* already ended */ } });
@@ -307,7 +320,7 @@ export class LiveOrderSession {
         if (result?.customerName) this.sessionLog.customerName = result.customerName;
         this.beginCompletion();
         this.connection.sendClientContent({ turns: [{ role: 'user', parts: [{ text:
-            `손님이 화면에서 주문을 확정했고 실제 서버 접수가 완료되었습니다. 서버 결과: ${JSON.stringify(result)}. 주문번호를 안내하고 통화를 마무리하세요.` }] }], turnComplete: true });
+            `실제 서버 접수가 완료되었습니다. 서버 결과: ${JSON.stringify(result)}. 군더더기 없이 "주문 완료했습니다."라고만 짧게 말하세요.` }] }], turnComplete: true });
     }
     finish() {
         if (this.closed) return;

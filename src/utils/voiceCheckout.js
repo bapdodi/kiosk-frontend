@@ -79,6 +79,10 @@ export class VoiceCheckoutConfirmation {
                 : /(장바구니|새로|주문|상품).*(비울|지울|삭제|초기화|다시|새로).*(까요|겠어요|겠습니까|실래요|실까요)/.test(cleaned);
             if (matches) this.review.readyAfterTurn = this.userTurn;
         }
+        // Silent UI turns produce no model transcript; close the finished user turn so the next utterance starts fresh.
+        if (this.role === 'user' && this.userFinished) {
+            this.role = null;
+        }
     }
 
     prepare(buyer, cart, now = Date.now()) {

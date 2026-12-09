@@ -62,6 +62,7 @@ const imageTwo='data:image/svg+xml;base64,'+Buffer.from('<svg xmlns="http://www.
  await page.waitForFunction(()=>wsSent.some(m=>m.clientContent));
  async function calls(functionCalls){await page.evaluate(c=>testSocket.emit({toolCall:{functionCalls:c}}),functionCalls);await page.waitForFunction(n=>wsSent.some(m=>m.toolResponse?.functionResponses?.some(r=>r.id===n)),{},functionCalls.at(-1).id);}
  const result=async id=>page.evaluate(id=>wsSent.filter(m=>m.toolResponse).flatMap(m=>m.toolResponse.functionResponses).find(r=>r.id===id).response.result,id);
+ const scheduling=async id=>page.evaluate(id=>wsSent.filter(m=>m.toolResponse).flatMap(m=>m.toolResponse.functionResponses).find(r=>r.id===id).scheduling,id);
  await calls([{id:'badCustomer',name:'select_customer',args:{customerCode:'unknown'}}]);
  assert.ok((await result('badCustomer')).error);
  await calls([{id:'customerSearch',name:'search_customers',args:{query:'동광'}}]);
@@ -76,6 +77,7 @@ const imageTwo='data:image/svg+xml;base64,'+Buffer.from('<svg xmlns="http://www.
  const detail=mobile?'.mp-page':'.product-detail-view';
  await page.waitForSelector(detail);
  await calls([{id:'sel',name:'select_product_option',args:{productId:'10',optionId:'20',quantity:2}}]);
+ assert.equal(await scheduling('sel'),'SILENT');
  await page.waitForFunction(selector=>[...document.querySelectorAll(selector+' button[aria-pressed="true"]')].some(b=>b.textContent.includes('15A')),{},detail);
  await page.waitForFunction(selector=>document.querySelector(selector+' input[type="number"]')?.value==='2',{},detail);
  // The caller can still touch the original options; get_screen reads that choice.
@@ -83,17 +85,20 @@ const imageTwo='data:image/svg+xml;base64,'+Buffer.from('<svg xmlns="http://www.
  await calls([{id:'ui',name:'get_screen',args:{}}]);
  assert.equal(Object.values((await result('ui')).selectedProduct.selections).flat().includes('20A / 수입'),true);
  await calls([{id:'partial',name:'update_product_selection',args:{quantity:6}}]);
+ assert.equal(await scheduling('partial'),'SILENT');
  await page.waitForFunction(selector=>document.querySelector(selector+' input[type="number"]')?.value==='6',{},detail);
  await calls([{id:'currentAdd',name:'add_current_selection',args:{quantity:2}}]);
  const touchedCart=(await result('currentAdd')).cart;
  assert.equal(touchedCart[0].option,'20A / 수입');assert.equal(touchedCart[0].quantity,2);
  await calls([{id:'removeTouched',name:'set_cart_quantity',args:{cartId:touchedCart[0].cartId,quantity:0}}]);
  await calls([{id:'nextPhoto',name:'show_product_image',args:{action:'next'}}]);
+ assert.equal(await scheduling('nextPhoto'),'SILENT');
  await page.waitForFunction((selector,image)=>document.querySelector(selector+' img')?.src===image,{},detail,imageTwo);
  await calls([{id:'previousPhoto',name:'show_product_image',args:{action:'previous'}}]);
  await page.waitForFunction((selector,image)=>document.querySelector(selector+' img')?.src===image,{},detail,imageOne);
  await calls([{id:'scroll',name:'scroll_screen',args:{direction:'bottom',area:'options'}}]);
  assert.equal(typeof (await result('scroll')).moved,'boolean');
+ assert.equal(await scheduling('scroll'),'SILENT');
  await calls([{id:'bad',name:'add_to_cart',args:{productId:'10',optionId:'999',quantity:2}}]);
  assert.ok((await result('bad')).error);
  await calls([{id:'a1',name:'add_to_cart',args:{productId:'10',optionId:'20',quantity:2}},{id:'a2',name:'add_to_cart',args:{productId:'10',optionId:'20',quantity:3}}]);
@@ -105,6 +110,7 @@ const imageTwo='data:image/svg+xml;base64,'+Buffer.from('<svg xmlns="http://www.
  await page.waitForFunction(()=>document.querySelector('.cart-bar-qty')?.textContent==='4');
  // Every navigation uses the original UI and preserves buyer/cart/call.
  await calls([{id:'navCart',name:'navigate_screen',args:{target:'cart'}}]);await page.waitForSelector('.cart-modal-content');
+ assert.equal(await scheduling('navCart'),'SILENT');
  await calls([{id:'navBack',name:'navigate_screen',args:{target:'back'}}]);await page.waitForSelector(detail);
  await calls([{id:'navList',name:'navigate_screen',args:{target:'products'}}]);await page.waitForSelector('.product-card');
  assert.equal(await page.$(detail),null);
@@ -112,13 +118,17 @@ const imageTwo='data:image/svg+xml;base64,'+Buffer.from('<svg xmlns="http://www.
  assert.equal((await result('navState')).buyer.erpCustomerCode,mobile?'1196':'10');
  await calls([{id:'categories',name:'get_categories',args:{}}]);assert.equal((await result('categories')).categories[0].children[0].name,'엘보');
  await calls([{id:'category',name:'select_category',args:{mainCategoryId:'1',subCategoryId:'3'}}]);
+ assert.equal(await scheduling('category'),'SILENT');
  await calls([{id:'list',name:'get_product_list',args:{offset:0}}]);assert.equal((await result('list')).products[0].name,'동 엘보');
+ assert.equal(await scheduling('list'),undefined);
  await calls([{id:'badCategory',name:'select_category',args:{mainCategoryId:'fake'}}]);assert.ok((await result('badCategory')).error);
+ assert.equal(await scheduling('badCategory'),'WHEN_IDLE');
  await calls([{id:'allCategory',name:'select_category',args:{mainCategoryId:'all'}}]);
  await calls([{id:'navWelcome',name:'navigate_screen',args:{target:'welcome'}}]);
  if(!mobile) await page.waitForSelector('.attract-screen');
  await calls([{id:'fromWelcome',name:'navigate_screen',args:{target:'products',resetSearch:true}}]);await page.waitForSelector('.product-card');
  await calls([{id:'openFirst',name:'open_list_product',args:{position:1}}]);await page.waitForSelector(detail);
+ assert.equal(await scheduling('openFirst'),'SILENT');
  await calls([{id:'navBuyer',name:'navigate_screen',args:{target:'buyer'}}]);await page.waitForSelector('.customer-select-head');
  await calls([{id:'keepBuyer',name:'select_customer',args:{customerCode:mobile?'1196':'10'}}]);
  const clearMode=mobile?'reset_order':'clear_cart';
@@ -198,6 +208,56 @@ const imageTwo='data:image/svg+xml;base64,'+Buffer.from('<svg xmlns="http://www.
  assert.deepEqual(errors,[]);
  await page.close();
  console.log(`PASS ${mobile?'mobile':'desktop'} ${mode}: starts on welcome; selects customer/guest; existing UI navigation/category/photos/scroll/partial selection/clear/hangup; explicit fresh voice confirmation; rejects partial/negative/stale confirmation; retries idempotently; completion and call cleanup.`);
+ }
+
+ // Verify switching between Live and Flash 3.8 and starting/stopping a Flash session.
+ {
+   const page=await browser.newPage();
+   await page.setViewport({width:1280,height:900});
+   const errors=[];page.on('pageerror',e=>errors.push(e.message));
+   const turnRequests=[];
+   await page.setRequestInterception(true);
+   page.on('request',r=>{
+     const reqPath=new URL(r.url()).pathname;
+     if(reqPath==='/api/categories') r.respond({status:200,contentType:'application/json',body:JSON.stringify([{id:1,name:'배관',level:'main'}])});
+     else if(reqPath==='/api/products/all') r.respond({status:200,contentType:'application/json',body:JSON.stringify([{id:10,name:'동 엘보',erpCode:'100',categories:[{mainCategory:1}],images:[imageOne],combinations:[{id:20,name:'15A / 국산',erpCode:'101'}]}])});
+     else if(reqPath==='/api/customers') r.respond({status:200,contentType:'application/json',body:JSON.stringify([{NAME:'동광설비',CODE:10}])});
+     else if(reqPath==='/api/order-voice/status') r.respond({status:200,contentType:'application/json',body:JSON.stringify({available:true,engines:['live','flash']})});
+     else if(reqPath==='/api/order-voice/flash-session') r.respond({status:200,contentType:'application/json',body:JSON.stringify({sessionId:'flash-1',model:'gemini-3.8-flash',expiresAt:new Date(Date.now()+540000).toISOString()})});
+     else if(reqPath==='/api/order-voice/turn') {
+       const reqBody=JSON.parse(r.postData()||'{}');
+       turnRequests.push(reqBody);
+       if(turnRequests.length===1){
+         r.respond({status:200,contentType:'application/json',body:JSON.stringify({
+           transcript:'',ignored:false,text:'',
+           functionCalls:[{id:'fc1',name:'select_customer',args:{customerCode:'10'}}],
+           contents:[{role:'user',parts:[{text:'start'}]},{role:'model',parts:[{functionCall:{name:'select_customer',args:{customerCode:'10'}}}]}]
+         })});
+       } else {
+         r.respond({status:200,contentType:'application/json',body:JSON.stringify({
+           transcript:'',ignored:false,text:'말씀하세요.',functionCalls:[],
+           contents:[...(reqBody.contents||[]),{role:'model',parts:[{text:'말씀하세요.'}]}]
+         })});
+       }
+     }
+     else if(reqPath.startsWith('/api/')) r.respond({status:200,contentType:'application/json',body:'[]'});
+     else r.continue();
+   });
+   await page.goto(baseUrl,{waitUntil:'networkidle0'});
+   await page.waitForSelector('.attract-voice .voice-engine-switch');
+   await page.evaluate(()=>{ [...document.querySelectorAll('.attract-voice .voice-engine-switch button')].find(b=>b.textContent.includes('Flash')).click(); });
+   assert.equal(await page.evaluate(()=>localStorage.getItem('kioskVoiceEngine')),'flash');
+   await page.click('.attract-voice .cart-voice-button');
+   await page.waitForFunction(()=>document.querySelector('.kiosk-cart-bar .cart-voice-button')?.textContent.includes('통화 종료'));
+   await page.waitForFunction(()=>!document.querySelector('.customer-select-head') && document.querySelector('.product-card'));
+   await page.click('.kiosk-cart-bar .cart-voice-button');
+   await page.waitForFunction(()=>document.querySelector('.kiosk-cart-bar .cart-voice-button')?.textContent.includes('AI 통화') && !document.querySelector('.kiosk-cart-bar .cart-voice-button')?.textContent.includes('종료'));
+   await page.evaluate(()=>{ [...document.querySelectorAll('.kiosk-cart-bar .voice-engine-switch button')].find(b=>b.textContent.includes('Live')).click(); });
+   assert.equal(await page.evaluate(()=>localStorage.getItem('kioskVoiceEngine')),'live');
+   assert.ok(turnRequests.length>=2);
+   assert.deepEqual(errors,[]);
+   await page.close();
+   console.log('PASS desktop engine-switch: toggles cleanly between 실시간 Live and Flash 3.8 and runs Flash session turns.');
  }
  }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
 })().catch(e=>{console.error(e);process.exit(1);});
