@@ -1,5 +1,5 @@
 import { pcm16Level, microphoneWarning, SpeechGate, encodePcm16WavBase64 } from './voiceInputStatus.js';
-import { SILENT_UI_TOOLS } from './voiceNavigation.js';
+import { shouldSilenceVoiceTool } from './voiceNavigation.js';
 
 /** Turn-based voice session powered by gemini-3.8-flash and browser Korean TTS. */
 export class FlashOrderSession {
@@ -90,8 +90,11 @@ export class FlashOrderSession {
                 method: 'POST',
                 signal: (this.abort = new AbortController()).signal,
             });
-            const session = await res.json();
-            if (!res.ok) throw new Error(session.error || 'AI 주문을 시작하지 못했습니다.');
+            const session = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                if (res.status === 404) throw new Error('서버가 업데이트 중입니다. 잠시 후 다시 시도하거나 실시간 Live를 이용해 주세요.');
+                throw new Error(session.error || 'AI 주문을 시작하지 못했습니다.');
+            }
             this.sessionId = session.sessionId;
             if (this.closed) return;
             await this.audio.resume();
@@ -132,7 +135,7 @@ export class FlashOrderSession {
             this.sessionLog.status = 'listening';
             this.onState('listening');
             this.enqueueTurn({
-                text: 'AI 음성 주문을 시작합니다. get_screen으로 현재 화면을 확인하고 상호가 없으면 "상호 말씀해 주세요."라고만 짧게 묻고, 이미 있으면 "말씀하세요."라고만 짧게 답하세요. 불필요한 말 없이 요청대로 동작하세요.',
+                text: 'AI 음성 주문을 시작합니다. get_screen으로 상호를 확인해 없으면 "상호 말씀해 주세요."라고만 묻고, 이미 상호가 있으면 아무 말도 하지 말고 기다리세요.',
             });
         } catch (error) {
             if (!this.closed) this.fail(error.name === 'NotAllowedError'
@@ -277,8 +280,8 @@ export class FlashOrderSession {
                 if (result?.submitted === true || result?.endCall === true) {
                     this.beginCompletion();
                 }
-                const responseResult = SILENT_UI_TOOLS.has(call.name) && !result?.error
-                    ? { ...result, instruction: '단순 화면 조작이 끝났습니다. 손님이 질문을 함께 하지 않았으면 아무 말도 출력하지 말고 빈 응답으로 마치세요.' }
+                const responseResult = shouldSilenceVoiceTool(call.name, args, result)
+                    ? { ...result, instruction: '단순 조작이 끝났습니다. 손님이 질문을 함께 하지 않았으면 아무 말도 출력하지 말고 빈 응답으로 마치세요.' }
                     : result;
                 responseParts.push({
                     functionResponse: {

@@ -1,12 +1,22 @@
 export const SILENT_UI_TOOLS = new Set([
     'navigate_screen',
     'select_category',
+    'select_customer',
     'open_list_product',
     'select_product_option',
     'update_product_selection',
     'show_product_image',
     'scroll_screen',
 ]);
+
+export function shouldSilenceVoiceTool(name, args, result) {
+    if (result?.error) return false;
+    if (SILENT_UI_TOOLS.has(name)) return true;
+    if (name === 'search_products') {
+        return args?.silent === true && Array.isArray(result?.products) && result.products.length > 0;
+    }
+    return false;
+}
 
 /** Only customer screens are reachable; navigation never clears the draft or submits it. */
 export function resolveVoiceDestination(state, target) {

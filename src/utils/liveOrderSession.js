@@ -1,5 +1,5 @@
 import { pcm16Level, microphoneWarning, SpeechGate } from './voiceInputStatus';
-import { SILENT_UI_TOOLS } from './voiceNavigation';
+import { SILENT_UI_TOOLS, shouldSilenceVoiceTool } from './voiceNavigation';
 
 /** Owns every microphone/socket/audio resource for one customer; close() is safe during startup. */
 export class LiveOrderSession {
@@ -150,7 +150,7 @@ export class LiveOrderSession {
             navigator.mediaDevices.addEventListener?.('devicechange', this.deviceChange);
             this.sessionLog.status = 'listening';
             this.onState('listening');
-            connection.sendClientContent({ turns: [{ role: 'user', parts: [{ text: 'AI 음성 주문을 시작합니다. get_screen으로 현재 화면을 확인하고 상호가 없으면 "상호 말씀해 주세요."라고만 짧게 묻고, 이미 있으면 "말씀하세요."라고만 짧게 답하세요. 불필요한 말 없이 요청대로 동작하세요.' }] }], turnComplete: true });
+            connection.sendClientContent({ turns: [{ role: 'user', parts: [{ text: 'AI 음성 주문을 시작합니다. get_screen으로 상호를 확인해 없으면 "상호 말씀해 주세요."라고만 묻고, 이미 상호가 있으면 아무 말도 하지 말고 기다리세요.' }] }], turnComplete: true });
         } catch (error) {
             if (!this.closed) this.fail(error.name === 'NotAllowedError'
                 ? '마이크 사용을 허용한 뒤 다시 시작해 주세요.'
@@ -258,8 +258,8 @@ export class LiveOrderSession {
                         if (this.closed || this.cancelledCalls.has(call.id)) continue;
                         this.recordTool(call.name, call.args, result);
                         const entry = { id: call.id, name: call.name, response: { result } };
-                        if (SILENT_UI_TOOLS.has(call.name)) {
-                            entry.scheduling = result?.error ? 'WHEN_IDLE' : 'SILENT';
+                        if (SILENT_UI_TOOLS.has(call.name) || call.name === 'search_products') {
+                            entry.scheduling = shouldSilenceVoiceTool(call.name, call.args, result) ? 'SILENT' : 'WHEN_IDLE';
                         }
                         responses.push(entry);
                         if (result?.submitted === true || result?.endCall === true) {
