@@ -84,3 +84,14 @@ test('clearing a draft requires a separate fresh confirmation and never reuses a
     gate.transcript('user', '네 비워주세요');gate.confirm(id, null, cart);
     assert.throws(() => gate.confirm(id, null, cart));
 });
+
+test('silent assistant turns still separate consecutive user utterances', () => {
+    const gate = new VoiceCheckoutConfirmation();
+    const id = gate.prepare(buyer, cart);
+    read(gate);
+    gate.transcript('user', '잠깐 확인', true);
+    gate.assistantFinished();
+    assert.throws(() => gate.confirm(id, buyer, cart));
+    gate.transcript('user', '네 주문해주세요', true);
+    gate.confirm(id, buyer, cart);
+});

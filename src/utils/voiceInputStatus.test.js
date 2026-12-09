@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pcm16Level, microphoneWarning, VoiceInputStatus, EMPTY_VOICE_INPUT } from './voiceInputStatus.js';
+import { pcm16Level, microphoneWarning, VoiceInputStatus, EMPTY_VOICE_INPUT, SpeechGate, encodePcm16WavBase64 } from './voiceInputStatus.js';
 
 test('measures real signed little-endian PCM and silence without confusing transmitted frames with speech', () => {
     assert.equal(pcm16Level(new ArrayBuffer(3200)), 0);
@@ -27,4 +27,31 @@ test('input updates notify only subscribed call controls, preserve device info a
     assert.equal(input.getSnapshot().deviceId, 'usb');assert.equal(notifications, 2);
     input.reset();assert.equal(input.getSnapshot(), EMPTY_VOICE_INPUT);
     unsubscribe();input.update({ level: 0.1 });assert.equal(notifications, 3);
+});
+
+test('speech gate drops idle noise, preserves pre-roll and hangover, and ends stream after silence', () => {
+    const gate = new SpeechGate({ threshold: 0.004, hangoverMs: 500, preRollChunks: 2 });
+    assert.deepEqual(gate.push('q1', 0.001, 100), { chunks: [], endStream: false });
+    assert.deepEqual(gate.push('q2', 0.001, 200), { chunks: [], endStream: false });
+    assert.deepEqual(gate.push('q3', 0.001, 300), { chunks: [], endStream: false });
+    assert.deepEqual(gate.push('s1', 0.02, 400), { chunks: ['q2', 'q3', 's1'], endStream: false });
+    assert.deepEqual(gate.push('t1', 0.001, 700), { chunks: ['t1'], endStream: false });
+    assert.deepEqual(gate.push('t2', 0.001, 1000), { chunks: [], endStream: true });
+    assert.deepEqual(gate.push('q4', 0.001, 1100), { chunks: [], endStream: false });
+    assert.equal(gate.close(), false);
+});
+
+test('encodes PCM16 chunks into a valid mono 16kHz RIFF/WAVE base64 payload', () => {
+    const chunk = new ArrayBuffer(4);
+    const view = new DataView(chunk);
+    view.setInt16(0, 1000, true);
+    view.setInt16(2, -1000, true);
+    const decoded = Uint8Array.from(atob(encodePcm16WavBase64([chunk], 16000)), c => c.charCodeAt(0));
+    const header = new DataView(decoded.buffer);
+    assert.equal(String.fromCharCode(...decoded.slice(0, 4)), 'RIFF');
+    assert.equal(String.fromCharCode(...decoded.slice(8, 12)), 'WAVE');
+    assert.equal(header.getUint32(24, true), 16000);
+    assert.equal(header.getUint32(40, true), 4);
+    assert.equal(header.getInt16(44, true), 1000);
+    assert.equal(header.getInt16(46, true), -1000);
 });
