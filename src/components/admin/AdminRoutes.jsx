@@ -9,6 +9,7 @@ import NaverSyncPage from './NaverSyncPage';
 import OrderManagement from './OrderManagement';
 import ProductForm from './ProductForm';
 import ProductManagement from './ProductManagement';
+import SearchLogPage from './SearchLogPage';
 import VoiceLogPage from './VoiceLogPage';
 
 /**
@@ -33,6 +34,7 @@ export default function AdminRoutes(layoutProps) {
         <Route path="erp-order" element={<ErpReceivingPage mode="order" />} />
         <Route path="cash-ledger" element={<CashLedgerPage />} />
         <Route path="voice-logs" element={<VoiceLogPage />} />
+        <Route path="search-logs" element={<SearchLogPage />} />
         <Route path="assistant" element={<Navigate to="/admin/orders" replace />} />
       </Route>
     </Routes>

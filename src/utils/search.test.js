@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { getSearchMatchScore, matchesCustomerSearch, matchesSearchText } from './search.js';
+import {
+  buildCategoryNameMap,
+  getProductCategoryNames,
+  getProductSearchScore,
+  getSearchMatchScore,
+  matchesCustomerSearch,
+  matchesProductSearch,
+  matchesSearchText,
+} from './search.js';
 
 test('한 글자 교체·삭제·순서 오타를 허용한다', () => {
   assert.equal(matchesSearchText('스텐 파이프 20A', '파이브'), true);
@@ -113,4 +121,50 @@ test('상호명 초성 검색 시 앞에서부터(두 글자면 앞 두 글자) 
   // 초성이 아닌 일반 단어 검색(부분 일치) 지원
   assert.equal(matchesCustomerSearch('고산에너지(가스업체)', '에너지'), true);
   assert.equal(matchesCustomerSearch('(주)태은플라자', 'xodms'), true);
+});
+
+test('배관 은어·동의어와 복합어("에이콘엘보", "메꾸라")로 상품을 찾는다', () => {
+  const pbElbow = { id: 1, name: '피비엘보', hashtags: ['#배관부속'] };
+  const brassCap = { id: 2, name: '신주캡', hashtags: [] };
+  const maleAdapter = { id: 3, name: '피비아답타M', hashtags: [] };
+  const femaleValve = { id: 4, name: '피비볼밸브(F)레바', hashtags: [] };
+  const pipe = { id: 5, name: 'PVC 100mm 파이프', hashtags: [] };
+
+  assert.equal(matchesProductSearch(pbElbow, '에이콘 엘보'), true);
+  assert.equal(matchesProductSearch(pbElbow, '에이콘엘보'), true);
+  assert.equal(matchesProductSearch(brassCap, '황동 메꾸라'), true);
+  assert.equal(matchesProductSearch(brassCap, '황동메꾸기'), true);
+  assert.equal(matchesProductSearch(maleAdapter, '수나사 아답타'), true);
+  assert.equal(matchesProductSearch(femaleValve, '속나사 밸브'), true);
+  // "100mm" 안의 m 때문에 수나사 검색에 오탐되지 않는다.
+  assert.equal(matchesProductSearch(pipe, '수나사'), false);
+  // 거래처 검색에는 배관 은어 사전이 섞이지 않는다.
+  assert.equal(matchesCustomerSearch('신주상사', '황동'), false);
+});
+
+test('카테고리명과 해시태그(# 제거)를 포함해 교차 필드 검색하고 상품명 직접 일치를 우선한다', () => {
+  const categoryNameMap = buildCategoryNameMap(
+    [{ id: 'm1', name: '피비(에이콘)모든품목' }, { id: 'm2', name: '신주부속 /황동이음쇠' }],
+    { m1: [{ id: 's1', name: 'ISO (애강)' }] },
+  );
+  const direct = { id: 1, name: '에이콘 엘보', categories: [], hashtags: [] };
+  const viaCat = {
+    id: 2,
+    name: '피비엘보',
+    categories: [{ mainCategory: 'm1', subCategory: 's1' }],
+    hashtags: ['#원터치'],
+  };
+  const viaDesc = { id: 3, name: '보수용 자재', description: '에이콘 엘보 연결용', categories: [], hashtags: [] };
+
+  assert.deepEqual(getProductCategoryNames(viaCat, categoryNameMap), ['피비(에이콘)모든품목', 'ISO (애강)']);
+  assert.equal(matchesProductSearch(viaCat, '에이콘 엘보', { categoryNames: getProductCategoryNames(viaCat, categoryNameMap) }), true);
+  assert.equal(matchesProductSearch(viaCat, '원터치', { categoryNames: [] }), true);
+
+  const directScore = getProductSearchScore(direct, '에이콘 엘보');
+  const catScore = getProductSearchScore(viaCat, '에이콘 엘보', { categoryNames: getProductCategoryNames(viaCat, categoryNameMap) });
+  const descScore = getProductSearchScore(viaDesc, '에이콘 엘보');
+
+  assert.ok(directScore < catScore);
+  assert.ok(catScore < descScore);
+  assert.ok(descScore < 10);
 });

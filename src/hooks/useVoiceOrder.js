@@ -25,7 +25,7 @@ function readStoredEngine() {
 }
 
 /** A single call follows the existing kiosk screens; cart buttons only control its lifetime. */
-export function useVoiceOrder({ enabled, products, cart, onAdd, onQuantity, onSearch, onProduct, onSelect, onReview, getScreen, customers, onStart, onCustomerSearch, onCustomer, getCheckout, onSubmit, ui }) {
+export function useVoiceOrder({ enabled, products, categoryNameMap = null, cart, onAdd, onQuantity, onSearch, onProduct, onSelect, onReview, getScreen, customers, onStart, onCustomerSearch, onCustomer, getCheckout, onSubmit, ui }) {
     const input = useMemo(() => new VoiceInputStatus(), []);
     const [state, setState] = useState('idle');
     const [error, setError] = useState('');
@@ -43,7 +43,7 @@ export function useVoiceOrder({ enabled, products, cart, onAdd, onQuantity, onSe
     const draftConfirmation = useRef(new VoiceCheckoutConfirmation('cart'));
     const draftAction = useRef(null);
     const latest = useRef(null);
-    useEffect(() => { latest.current = { products, cart, onAdd, onQuantity, onSearch, onProduct, onSelect, onReview, getScreen, customers, onStart, onCustomerSearch, onCustomer, getCheckout, onSubmit, ui }; });
+    useEffect(() => { latest.current = { products, categoryNameMap, cart, onAdd, onQuantity, onSearch, onProduct, onSelect, onReview, getScreen, customers, onStart, onCustomerSearch, onCustomer, getCheckout, onSubmit, ui }; });
     useEffect(() => {
         const abort = new AbortController();
         fetch('/api/order-voice/status', { signal: abort.signal }).then(res => res.ok ? res.json() : null)
@@ -179,7 +179,7 @@ export function useVoiceOrder({ enabled, products, cart, onAdd, onQuantity, onSe
                 if (typeof args.query !== 'string' || !args.query.trim() || args.query.length > 100) {
                     throw new Error('검색할 상품명을 짧게 말씀해 주세요.');
                 }
-                const found = searchVoiceProducts(current.products, args.query);
+                const found = searchVoiceProducts(current.products, args.query, current.categoryNameMap);
                 current.onSearch(args.query, found);
                 await waitUiCommit();
                 return { products: found.map((p, index) => ({ position: index + 1, productId: String(p.id), name: p.name, specification: p.gyu })) };

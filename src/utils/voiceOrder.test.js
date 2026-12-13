@@ -36,6 +36,7 @@ test('catalog and cart tool results omit private prices and customer information
         [{ cartId: '1', name: '엘보', option: '15A', quantity: 5 }]);
     assert.equal(searchVoiceProducts([product, { ...product, id: 99, deletedAt: 'today' }], '엘보').length, 1);
     assert.deepEqual(searchVoiceProducts([product], ''), []);
+    assert.equal(searchVoiceProducts([{ id: 7, name: '피비캡', hashtags: [] }], '메꾸라').length, 1);
 });
 
 

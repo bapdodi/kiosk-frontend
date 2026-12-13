@@ -4,7 +4,7 @@ import { getImageUrl, uploadImage } from '../../utils/imageUtils';
 import BulkImageMatchModal from './BulkImageMatchModal';
 import AdminSearchClearButton from './AdminSearchClearButton';
 import CategoryEditor from './CategoryEditor';
-import { matchesSearchText } from '../../utils/search';
+import { buildCategoryNameMap, getProductCategoryNames, getProductSearchScore } from '../../utils/search';
 import { buildProductUpdate } from '../../utils/productUpdate';
 
 // 목록은 window 가 아니라 AdminLayout 의 .admin-content 안에서 스크롤된다
@@ -454,31 +454,41 @@ const ProductManagement = () => {
         }
     };
 
+    const categoryNameMap = useMemo(
+        () => buildCategoryNameMap(mainCategories, subCategories),
+        [mainCategories, subCategories]
+    );
+
     const filteredProducts = useMemo(() => {
-        const query = searchQuery.toLowerCase().trim();
+        const query = searchQuery.trim();
         return [...products]
-            .filter(p => {
-                // 검색 중에는 카테고리 필터를 무시하고 전체 상품에서 찾는다.
+            .map(p => {
                 if (query) {
-                    return matchesSearchText(p.name || '', query) ||
-                        p.hashtags?.some(t => matchesSearchText(t, query));
+                    const score = getProductSearchScore(p, query, {
+                        categoryNames: getProductCategoryNames(p, categoryNameMap),
+                    });
+                    return Number.isFinite(score) ? { p, score } : null;
                 }
-                if (!activeMainCat) return true;
+                if (!activeMainCat) return { p, score: 0 };
                 // 상품은 여러 카테고리에 속할 수 있어 하나라도 맞으면 노출한다.
-                return (p.categories || []).some(c => {
+                const matchesCat = (p.categories || []).some(c => {
                     if (c.mainCategory !== activeMainCat) return false;
                     if (!activeSubCat || activeSubCat === 'all') return true;
                     return c.subCategory === activeSubCat;
                 });
+                return matchesCat ? { p, score: 0 } : null;
             })
+            .filter(Boolean)
             .sort((a, b) => {
-                const aOrder = a.sortOrder || "";
-                const bOrder = b.sortOrder || "";
+                if (a.score !== b.score) return a.score - b.score;
+                const aOrder = a.p.sortOrder || "";
+                const bOrder = b.p.sortOrder || "";
                 if (aOrder < bOrder) return -1;
                 if (aOrder > bOrder) return 1;
-                return (a.id || 0) - (b.id || 0);
-            });
-    }, [activeMainCat, activeSubCat, products, searchQuery]);
+                return (a.p.id || 0) - (b.p.id || 0);
+            })
+            .map(({ p }) => p);
+    }, [activeMainCat, activeSubCat, categoryNameMap, products, searchQuery]);
 
     const visibleProducts = filteredProducts.slice(0, visibleCount);
     visibleCountRef.current = visibleCount;
@@ -700,8 +710,13 @@ const ProductManagement = () => {
                                         {p.name}
                                         {p.erpCode && <span style={{ marginLeft: '8px', fontSize: '0.75rem', color: '#64748b', fontWeight: 400 }}>[{p.erpCode}]</span>}
                                     </div>
-                                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
-                                        {p.hashtags?.map(tag => <span key={tag} className="tag-badge">{tag}</span>)}
+                                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }} title={(p.hashtags || []).join(', ')}>
+                                        {p.hashtags?.slice(0, 4).map(tag => <span key={tag} className="tag-badge">{tag}</span>)}
+                                        {p.hashtags && p.hashtags.length > 4 && (
+                                            <span className="tag-badge" style={{ background: '#e2e8f0', color: '#334155' }}>
+                                                +{p.hashtags.length - 4}
+                                            </span>
+                                        )}
                                     </div>
                                 </td>
                                 <td data-label="카테고리" style={{ minWidth: '260px' }}>

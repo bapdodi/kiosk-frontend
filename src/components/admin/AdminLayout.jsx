@@ -178,6 +178,14 @@ const AdminLayout = ({
                         <span style={{ fontSize: '1.2rem' }}>📞</span>
                         <span style={{ fontWeight: 600 }}>AI 통화 기록</span>
                     </NavLink>
+                    <NavLink
+                        to="/admin/search-logs"
+                        className={({ isActive }) => `admin-nav-item ${isActive ? 'active' : ''}`}
+                        style={{ textDecoration: 'none' }}
+                    >
+                        <span style={{ fontSize: '1.2rem' }}>🔍</span>
+                        <span style={{ fontWeight: 600 }}>검색 분석·태그</span>
+                    </NavLink>
                     {naverEnabled && (
                         <div className="admin-nav-group">
                             <NavLink

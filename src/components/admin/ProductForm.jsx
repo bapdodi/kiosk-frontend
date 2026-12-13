@@ -363,10 +363,10 @@ const ProductForm = () => {
                                 />
                             </div>
                             <div className="form-item">
-                                <label>해시태그</label>
+                                <label>검색 별칭·은어 해시태그 (쉼표로 구분)</label>
                                 <input
                                     className="form-input"
-                                    placeholder="#태그 #입력"
+                                    placeholder="#메꾸라, #에이콘, #수나사 (키오스크 검색에 활용됩니다)"
                                     value={productData.hashtags}
                                     onChange={(e) => setProductData({ ...productData, hashtags: e.target.value })}
                                 />

@@ -31,6 +31,103 @@ export const normalizeSearchText = (value) => (value || '')
   .toLowerCase()
   .replace(/\s+/g, '');
 
+export const stripHashtagPrefix = (tag) => String(tag || '').trim().replace(/^#+/, '');
+
+// 배관·철물 현장에서 같은 상품을 여러 이름으로 부르는 공통 은어·표기 변형 사전.
+// 각 그룹의 첫 번째 단어를 대표 토큰으로 치환해 복합어("에이콘엘보" ↔ "피비엘보")까지 맞춘다.
+// 1글자 영문(m, f)이나 다른 단어에 자주 섞이는 1글자 한글(티 등)은 아래 경계 규칙으로 따로 처리한다.
+const PRODUCT_SYNONYM_GROUPS = [
+  ['피비', 'pb', '에이콘', '폴리부틸렌', 'polybutylene'],
+  ['엑셀', 'xl', '가교폴리에틸렌'],
+  ['스텐', 'sus', '스테인리스', '스텐레스', '스테인레스'],
+  ['신주', '황동', '청동', '브라스'],
+  ['백관', '백부속', '백강관', '아연도', '아연도강관'],
+  ['흑관', '흑부속', '흑강관'],
+  ['동관', '동파이프', '동부속', '구리관', '구리파이프'],
+  ['pvc', '피브이씨', '경질염화비닐'],
+  ['후렉시블', '플렉시블', '후렉시볼', '플렉시볼', '주름관', '자바라'],
+  ['캡', '플러그', '메꾸라', '메꾸기', '엔드캡', '마개'],
+  ['삼방', '티이', '3방'],
+  ['레듀샤', '레듀사', '리듀서', '레듀서', '이경', '이경소켓'],
+  ['플랜지', '후렌지', '프렌지', '후랜지'],
+  ['니플', '닛블', '닛불', '니쁠', '닛플'],
+  ['바킹', '패킹', '고무링', '오링', '가스켓', '개스킷'],
+  ['아답타', '어댑터', '아답터', '어뎁터'],
+  ['카플링', '커플링', '카프링', '커프링', '카플러', '커플러'],
+  ['스리브', '슬리브', '스리부', '슬리부'],
+  ['밴드', '벤드', '고정밴드'],
+  ['뺀치', '펜치', '플라이어'],
+  ['밸브', '발브'],
+  ['분배기', '공바', '헤더', '헷다'],
+  ['수전', '수도꼭지'],
+  ['유니온'],
+  ['새들', '세들'],
+  ['체크밸브', '체크발브', '역류방지', '역지변'],
+  ['전자변', '솔레노이드', '솔레노이드밸브', '전자밸브'],
+  ['양변기', '좌변기'],
+  ['실리콘', '코킹'],
+  ['테프론', '씰테이프', '실테이프'],
+  ['보온재', '보온통', '보온관', '아티론'],
+  ['수나사', '겉나사', '숫나사', '숫놈', '수놈'],
+  ['암나사', '속나사', '암놈'],
+  ['라지에타', '라디에이터', '방열기'],
+  ['와샤', '와셔', '평와셔'],
+  ['볼트', '보루트'],
+  ['너트', '낫트', '나트'],
+  ['행가', '행거', '파이프행거'],
+  ['스트레이너', '스트레나', '스트레이나', '여과기'],
+];
+
+const SYNONYM_REPLACEMENTS = (() => {
+  const pairs = [];
+  for (const group of PRODUCT_SYNONYM_GROUPS) {
+    const canonical = normalizeSearchText(group[0]);
+    for (let i = 1; i < group.length; i += 1) {
+      const alias = normalizeSearchText(group[i]);
+      if (alias && alias !== canonical) {
+        pairs.push([alias, canonical]);
+      }
+    }
+  }
+  // 긴 별칭을 먼저 치환해야 부분 단어가 먼저 바뀌는 일을 막는다(예: '테프론테이프' → '테프론').
+  return pairs.sort((a, b) => b[0].length - a[0].length);
+})();
+
+// 1글자 영문 나사 표기(M/F)나 부속 접미사("티")는 일반 글자에 섞일 때 오탐(100mm, 멀티 등)을 막기 위해
+// 경계가 분명할 때만 의미 태그를 덧붙인다.
+const extractBoundaryAliases = (rawValue) => {
+  const text = String(rawValue || '').normalize('NFKC').toLowerCase();
+  if (!text) return '';
+  const aliases = [];
+
+  if (/\(\s*m\s*\)|(?:^|[\s(])(m)(?=$|[\s)])|(?:아답타|밸브|엘보|소켓|티|니플)\s*m(?=$|[\s(\d])|\b숫\b|숫아답타|숯아답타|수아답타|수나사|겉나사|숫놈/.test(text)) {
+    aliases.push('수나사');
+  }
+  if (/\(\s*f\s*\)|(?:^|[\s(])(f)(?=$|[\s)])|(?:아답타|밸브|엘보|소켓|티|니플)\s*f(?=$|[\s(\d])|\b암\b|암아답타|암나사|속나사|암놈/.test(text)) {
+    aliases.push('암나사');
+  }
+  if (/(\(\s*양\s*\)|\b양\b|양나사|양수|양암)/.test(text)) {
+    aliases.push('수나사', '암나사');
+  }
+  if (/(?:^|[\s(])티(?=$|[\s)\d])|(?:피비|gp|sp|백|흑|스텐|동|신주|수전|엘보|이경|레듀샤|레듀사)티(?=$|[\s)\d*])|삼방|3방/.test(text)) {
+    aliases.push('삼방');
+  }
+
+  return aliases.join(' ');
+};
+
+export const canonicalizeSearchText = (value) => {
+  const boundary = extractBoundaryAliases(value);
+  let text = normalizeSearchText(`${value || ''} ${boundary}`);
+  if (!text) return '';
+  for (const [alias, canonical] of SYNONYM_REPLACEMENTS) {
+    if (text.includes(alias)) {
+      text = text.replaceAll(alias, canonical);
+    }
+  }
+  return text;
+};
+
 export const getChosungChar = (char) => {
   if (!char) return '';
   const unicode = char.charCodeAt(0);
@@ -277,7 +374,7 @@ export const matchesCustomerSearch = (customerName, query) => {
 };
 
 // 일반 검색이 실패했을 때만 사용한다. 한글 자모도 비교해 짧은 오타를 찾는다.
-export const getSimilarProducts = (products, query, limit = 6) => {
+export const getSimilarProducts = (products, query, limit = 6, { categoryNamesById = null } = {}) => {
   const normalizedQuery = normalizeSearchText(query);
   if (!normalizedQuery) return [];
   const similarity = (value) => {
@@ -290,12 +387,118 @@ export const getSimilarProducts = (products, query, limit = 6) => {
       return Math.max(0, 1 - distance / needle.length);
     }));
   };
-  return products.map(product => ({
-    product,
-    score: Math.max(similarity(product.name), ...(product.hashtags || []).map(similarity)),
-  }))
+  return products.map(product => {
+    const catNames = categoryNamesById ? getProductCategoryNames(product, categoryNamesById) : [];
+    const values = [
+      product.name,
+      ...(product.hashtags || []).map(stripHashtagPrefix),
+      ...catNames,
+    ];
+    return {
+      product,
+      score: Math.max(...values.map(similarity)),
+    };
+  })
     .filter(({ score }) => score > 0)
     .sort((a, b) => b.score - a.score || String(a.product.id).localeCompare(String(b.product.id)))
     .slice(0, limit)
     .map(({ product }) => product);
 };
+
+// 카테고리 ID 쌍(mainCategory/subCategory)을 사람이 읽는 이름 사전에 매핑한다.
+export const buildCategoryNameMap = (mainCategories = [], subCategories = {}) => {
+  const main = new Map();
+  const sub = new Map();
+  for (const cat of mainCategories || []) {
+    if (cat?.id && cat?.name) main.set(String(cat.id), cat.name.trim());
+  }
+  if (subCategories && typeof subCategories === 'object') {
+    for (const list of Object.values(subCategories)) {
+      if (!Array.isArray(list)) continue;
+      for (const s of list) {
+        if (s?.id && s?.name) sub.set(String(s.id), s.name.trim());
+      }
+    }
+  }
+  return { main, sub };
+};
+
+export const getProductCategoryNames = (product, categoryNameMap) => {
+  if (!product?.categories?.length || !categoryNameMap) return [];
+  const names = new Set();
+  for (const ref of product.categories) {
+    const mainName = ref?.mainCategory ? categoryNameMap.main?.get(String(ref.mainCategory)) : null;
+    const subName = ref?.subCategory ? categoryNameMap.sub?.get(String(ref.subCategory)) : null;
+    if (mainName) names.add(mainName);
+    if (subName) names.add(subName);
+  }
+  return [...names];
+};
+
+const canonicalCache = new Map();
+const getCanonicalCached = (value) => remember(canonicalCache, value || '', canonicalizeSearchText);
+
+const FIELD_PENALTY_META = 0.2;
+const FIELD_PENALTY_DESC = 0.6;
+const SYNONYM_PENALTY = 0.3;
+
+const getFieldTokenScore = (fieldText, token, fieldPenalty) => {
+  if (!fieldText) return Number.POSITIVE_INFINITY;
+  const direct = getTokenMatchScore(fieldText, token);
+  let best = Number.isFinite(direct) ? direct + fieldPenalty : Number.POSITIVE_INFINITY;
+  const synonymScore = fieldPenalty + SYNONYM_PENALTY;
+  if (best <= synonymScore) return best;
+
+  // 동의어·은어 매칭: 원어 직접 매칭이 없거나 더 비쌀 때만 표준 토큰 치환 비교
+  const canonicalToken = getCanonicalCached(token);
+  if (canonicalToken) {
+    const canonicalField = getCanonicalCached(fieldText);
+    if (canonicalField && canonicalField.includes(canonicalToken)) {
+      best = Math.min(best, synonymScore);
+    }
+  }
+  return best;
+};
+
+/**
+ * 키오스크·음성 주문용 통합 상품 검색 점수.
+ *
+ * - 상품명(0) > 카테고리명·해시태그(# 제거)·단일규격(+0.2) > 상품설명(+0.6) 순으로 가중치를 둔다.
+ * - 검색어의 여러 단어(예: "에이콘 엘보")가 서로 다른 필드(카테고리명 + 상품명)에 걸쳐 있어도
+ *   모든 단어가 맞으면 누락 패널티 없이 상위 결과에 포함한다.
+ */
+export const getProductSearchScore = (product, query, { categoryNames = [] } = {}) => {
+  const tokens = tokenizeQuery(query);
+  if (tokens.length === 0) return 0;
+
+  const metaTexts = [
+    ...categoryNames,
+    ...(product?.hashtags || []).map(stripHashtagPrefix),
+    product?.gyu || '',
+  ].filter(Boolean);
+  const description = product?.description || '';
+
+  const scores = tokens.map((token) => {
+    let best = getFieldTokenScore(product?.name || '', token, 0);
+    for (const meta of metaTexts) {
+      best = Math.min(best, getFieldTokenScore(meta, token, FIELD_PENALTY_META));
+    }
+    if (description) {
+      best = Math.min(best, getFieldTokenScore(description, token, FIELD_PENALTY_DESC));
+    }
+    return best;
+  });
+
+  const matched = scores.filter((score) => Number.isFinite(score));
+  if (matched.length === 0) return Number.POSITIVE_INFINITY;
+
+  const hasMeaningfulMatch = tokens.some(
+    (token, index) => Number.isFinite(scores[index]) && normalizeSearchText(token).length >= 2,
+  );
+  if (matched.length < tokens.length && !hasMeaningfulMatch) return Number.POSITIVE_INFINITY;
+
+  const avgPenalty = matched.reduce((sum, score) => sum + score, 0) / matched.length;
+  return (tokens.length - matched.length) * MISSING_TOKEN_PENALTY + avgPenalty;
+};
+
+export const matchesProductSearch = (product, query, options) => Number.isFinite(getProductSearchScore(product, query, options));

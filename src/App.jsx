@@ -13,7 +13,14 @@ import CustomerSelect from './components/CustomerSelect';
 import OrderDone from './components/OrderDone';
 import AttractScreen from './components/AttractScreen';
 import ProductCard from './components/ProductCard';
-import { getChosungChar, getSearchMatchScore, getSimilarProducts, normalizeSearchText } from './utils/search';
+import {
+  buildCategoryNameMap,
+  getChosungChar,
+  getProductCategoryNames,
+  getProductSearchScore,
+  getSimilarProducts,
+  normalizeSearchText,
+} from './utils/search';
 import { describeError, fetchJson } from './utils/apiError';
 import { useMobileBackClose } from './hooks/useMobileBackClose';
 import { useIsMobile } from './hooks/useIsMobile';
@@ -430,13 +437,17 @@ function KioskView({
     return !(product.categories || []).some(c => knownMainCatIds.has(c.mainCategory));
   }, [knownMainCatIds]);
 
+  const categoryNameMap = useMemo(
+    () => buildCategoryNameMap(mainCategories, subCategories),
+    [mainCategories, subCategories],
+  );
+
   const filteredProducts = useMemo(() => {
     return products.map((product) => {
       const searchScore = isSearching
-        ? Math.min(
-          getSearchMatchScore(product.name, searchQuery),
-          ...(product.hashtags || []).map((tag) => getSearchMatchScore(tag, searchQuery)),
-        )
+        ? getProductSearchScore(product, searchQuery, {
+          categoryNames: getProductCategoryNames(product, categoryNameMap),
+        })
         : 0;
 
       if (!Number.isFinite(searchScore)) return null;
@@ -466,16 +477,107 @@ function KioskView({
       if (aOrder > bOrder) return 1;
       return a.product.id - b.product.id;
     }).map(({ product }) => product);
-  }, [activeMainCat, activeSubCat, isSearching, isUncategorized, products, searchQuery]);
+  }, [activeMainCat, activeSubCat, categoryNameMap, isSearching, isUncategorized, products, searchQuery]);
 
   const similarProducts = useMemo(
     () => isSearching && filteredProducts.length === 0
-      ? getSimilarProducts(products, searchQuery)
+      ? getSimilarProducts(products, searchQuery, 6, { categoryNamesById: categoryNameMap })
       : [],
-    [isSearching, filteredProducts.length, products, searchQuery],
+    [categoryNameMap, isSearching, filteredProducts.length, products, searchQuery],
   );
-  const showingSimilar = similarProducts.length > 0;
-  const displayedProducts = voiceSearchResults ?? (showingSimilar ? similarProducts : filteredProducts);
+
+  const searchSessionIdRef = useRef(createRequestId());
+  const lastLoggedSearchRef = useRef('');
+  const aiSuggestCacheRef = useRef(new Map());
+  const [aiSuggestedProducts, setAiSuggestedProducts] = useState([]);
+  const [aiSuggestLoading, setAiSuggestLoading] = useState(false);
+
+  // 검색 실패(0건)·유사추천 로그를 디바운스 후 수집해 관리자 개선 루프로 넘긴다.
+  useEffect(() => {
+    const trimmed = searchQuery.trim();
+    const norm = normalizeSearchText(trimmed);
+    if (!isSearching || voiceSearchResults || products.length === 0 || norm.length < 2) {
+      if (!isSearching) lastLoggedSearchRef.current = '';
+      return;
+    }
+    const timer = setTimeout(() => {
+      if (lastLoggedSearchRef.current === norm) return;
+      lastLoggedSearchRef.current = norm;
+      fetch('/api/search/log', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sessionId: searchSessionIdRef.current,
+          query: trimmed.slice(0, 150),
+          resultCount: filteredProducts.length,
+          fallbackUsed: filteredProducts.length === 0 && similarProducts.length > 0,
+          source: isMobile ? 'mobile' : 'kiosk',
+        }),
+        keepalive: true,
+      }).catch(() => {});
+    }, 1100);
+    return () => clearTimeout(timer);
+  }, [filteredProducts.length, isMobile, isSearching, products.length, searchQuery, similarProducts.length, voiceSearchResults]);
+
+  // 3단계: 일반 검색 결과가 0건일 때만 AI로 의미상 가까운 실제 상품을 보조 추천한다.
+  useEffect(() => {
+    const trimmed = searchQuery.trim();
+    const norm = normalizeSearchText(trimmed);
+    if (!isSearching || products.length === 0 || filteredProducts.length > 0 || voiceSearchResults || norm.length < 2) {
+      setAiSuggestedProducts([]);
+      setAiSuggestLoading(false);
+      return;
+    }
+    const cached = aiSuggestCacheRef.current.get(norm);
+    if (cached) {
+      setAiSuggestedProducts(cached);
+      setAiSuggestLoading(false);
+      return;
+    }
+    const controller = new AbortController();
+    setAiSuggestedProducts([]);
+    const timer = setTimeout(async () => {
+      setAiSuggestLoading(true);
+      try {
+        const res = await fetch('/api/search/ai-suggest', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ query: trimmed.slice(0, 100) }),
+          signal: controller.signal,
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        const byId = new Map(products.map(p => [p.id, p]));
+        const suggested = (data?.productIds || []).map(id => byId.get(id)).filter(Boolean);
+        aiSuggestCacheRef.current.set(norm, suggested);
+        if (!controller.signal.aborted) setAiSuggestedProducts(suggested);
+      } catch {
+        /* ignore abort or offline */
+      } finally {
+        if (!controller.signal.aborted) setAiSuggestLoading(false);
+      }
+    }, 900);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [filteredProducts.length, isSearching, products, searchQuery, voiceSearchResults]);
+
+  const fallbackProducts = useMemo(() => {
+    if (!isSearching || filteredProducts.length > 0) return [];
+    const seen = new Set();
+    const combined = [];
+    for (const p of [...aiSuggestedProducts, ...similarProducts]) {
+      if (!seen.has(p.id)) {
+        seen.add(p.id);
+        combined.push(p);
+      }
+    }
+    return combined;
+  }, [aiSuggestedProducts, filteredProducts.length, isSearching, similarProducts]);
+
+  const showingSimilar = fallbackProducts.length > 0;
+  const displayedProducts = voiceSearchResults ?? (showingSimilar ? fallbackProducts : filteredProducts);
 
   // 검색은 항상 전체 범위이므로 한 글자라도 입력되면 '전체' 탭으로 옮겨 준다.
   // CategoryNav 의 음성인식 콜백이 첫 렌더 함수를 붙잡고 있으므로 참조를 고정한다.
@@ -854,7 +956,7 @@ function KioskView({
 
   const voice = useVoiceOrder({
     enabled: true,
-    products, cart, customers,
+    products, categoryNameMap, cart, customers,
     ui: {
       navigate: navigateVoiceScreen,
       listProducts: () => displayedProducts,
@@ -1037,7 +1139,14 @@ function KioskView({
         >
           {showingSimilar && (
             <div role="status" style={{ gridColumn: '1/-1', padding: '16px 20px', background: '#fff3e8', borderRadius: '12px', color: '#663c15' }}>
-              검색 결과가 없어 이름이 비슷한 상품을 보여드립니다. 상품명과 규격을 확인해 주세요.
+              {aiSuggestedProducts.length > 0
+                ? '검색 결과가 없어 AI 추천·유사 상품을 보여드립니다. 상품명과 규격을 확인해 주세요.'
+                : '검색 결과가 없어 이름이 비슷한 상품을 보여드립니다. 상품명과 규격을 확인해 주세요.'}
+            </div>
+          )}
+          {aiSuggestLoading && isSearching && filteredProducts.length === 0 && !showingSimilar && (
+            <div role="status" style={{ textAlign: 'center', gridColumn: '1/-1', padding: '20px', color: '#667085' }}>
+              비슷한 상품을 찾는 중…
             </div>
           )}
           {displayedProducts.map((product) => (

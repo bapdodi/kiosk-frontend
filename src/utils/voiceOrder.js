@@ -1,12 +1,14 @@
-import { getSearchMatchScore } from './search.js';
+import { getProductCategoryNames, getProductSearchScore } from './search.js';
 import { getOptionGroups, expandSelections, buildLineFromSelections } from './productOptions.js';
 
-export function searchVoiceProducts(products, query) {
+export function searchVoiceProducts(products, query, categoryNameMap = null) {
     if (typeof query !== 'string' || !query.trim() || query.length > 100) return [];
+    const trimmed = query.trim();
     return products.filter(p => !p.deletedAt).map(product => ({
         product,
-        score: Math.min(...[product.name, ...(product.hashtags || []), product.gyu || '']
-            .map(name => getSearchMatchScore(name, query.trim()))),
+        score: getProductSearchScore(product, trimmed, {
+            categoryNames: categoryNameMap ? getProductCategoryNames(product, categoryNameMap) : [],
+        }),
     })).filter(p => Number.isFinite(p.score)).sort((a, b) => a.score - b.score)
         .slice(0, 6).map(p => p.product);
 }
