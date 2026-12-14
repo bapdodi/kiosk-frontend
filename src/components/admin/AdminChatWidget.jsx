@@ -679,6 +679,7 @@ export default function AdminChatWidget() {
             {(!isOpen || !isMobile) && (
                 <button
                     type="button"
+                    className="admin-chat-trigger"
                     aria-label={isOpen ? 'AI 도우미 닫기' : 'AI 도우미 열기'}
                     onClick={() => setIsOpen(!isOpen)}
                     style={{

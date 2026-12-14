@@ -1,3 +1,4 @@
+import SalesPage from './SalesPage';
 import { useEffect } from 'react';
 import { Navigate, Route, Routes, useOutletContext } from 'react-router-dom';
 import AdminLayout from './AdminLayout';
@@ -30,6 +31,7 @@ export default function AdminRoutes(layoutProps) {
         <Route path="orders" element={<OrderManagement />} />
         <Route path="naver" element={<NaverSyncPage />} />
         <Route path="erp-bak" element={<ErpBakImportPage />} />
+        <Route path="sales" element={<SalesPage />} />
         <Route path="erp-receiving" element={<ErpReceivingPage key="receive" />} />
         <Route path="erp-order" element={<ErpReceivingPage key="order" mode="order" />} />
         <Route path="cash-ledger" element={<CashLedgerPage />} />
