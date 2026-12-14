@@ -1,3 +1,5 @@
+import { searchStock } from '../../utils/stockSearch';
+import StockSheet from './StockSheet';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { describeError, describeResponseError } from '../../utils/apiError';
@@ -194,7 +196,35 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
     const [stockAll, setStockAll] = useState(null);      // null = 아직 불러오는 중
     const [stockBusy, setStockBusy] = useState(false);
     const [stockLowOnly, setStockLowOnly] = useState(false);
-    const [stockLimit, setStockLimit] = useState(200);
+    const [supplierCode, setSupplierCode] = useState('');
+    const [supplierQuery, setSupplierQuery] = useState('');
+    const [purchases, setPurchases] = useState(null);
+    const suppliers = useMemo(() => {
+        const codes = new Set(stockAll?.map(item => String(item.CODE)));
+        const groups = new Map();
+        for (const row of purchases || []) {
+            if (!codes.has(String(row.itemCode))) continue;
+            const code = String(row.vendorCode);
+            if (!groups.has(code)) groups.set(code, { code, name: row.vendorName || code, items: new Map() });
+            groups.get(code).items.set(String(row.itemCode), row);
+        }
+        return groups;
+    }, [purchases, stockAll]);
+
+    useEffect(() => {
+        if (tab !== 'stock') return;
+        const controller = new AbortController();
+        fetch('/api/erp-receiving/admin/stock/suppliers', { signal: controller.signal })
+            .then(res => {
+                if (!res.ok) throw new Error();
+                return res.json();
+            })
+            .then(setPurchases)
+            .catch(() => { if (!controller.signal.aborted) setPurchases(false); });
+        return () => controller.abort();
+    }, [tab, stockAll]);
+
+
     const [reorder, setReorder] = useState(null);        // null = 아직 조회 전
     const [reorderBusy, setReorderBusy] = useState(false);
     const [picked, setPicked] = useState({});        // 발주 추천에서 체크한 품목코드
@@ -833,7 +863,7 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
     };
 
     return (
-        <div style={{ padding: '24px', maxWidth: '1200px' }}>
+        <div className="erp-workspace">
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginBottom: '14px' }}>
                 <h2 style={{ margin: 0, fontSize: '1.4rem' }}>{isOrder ? '발주 관리' : '재고 입고 관리'}</h2>
                 {status && (writeEnabled
@@ -843,7 +873,7 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
             </div>
 
             {/* ── 탭 ── */}
-            <div style={{ display: 'flex', gap: '4px', borderBottom: '2px solid #e2e8f0', marginBottom: '18px' }}>
+            <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap', borderBottom: '2px solid #e2e8f0', marginBottom: '18px' }}>
                 {[
                     { key: 'entry', label: `${noun} 입력` },
                     { key: 'history', label: `이전 기록${history.length ? ` (${history.length})` : ''}` },
@@ -855,7 +885,7 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
                         key={t.key}
                         onClick={() => setTab(t.key)}
                         style={{
-                            padding: '10px 22px', border: 'none', cursor: 'pointer', fontSize: '0.95rem',
+                            padding: '12px clamp(6px, 1vw, 18px)', border: 'none', cursor: 'pointer', fontSize: '0.95rem',
                             fontWeight: 700, background: 'transparent', marginBottom: '-2px',
                             color: tab === t.key ? 'var(--admin-primary)' : '#94a3b8',
                             borderBottom: `2px solid ${tab === t.key ? 'var(--admin-primary)' : 'transparent'}`,
@@ -1037,8 +1067,8 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
                     </div>
 
                     {/* ── 격자 ── */}
-                    <div style={{ border: '1px solid #cbd5e1', borderRadius: '8px', overflow: 'visible', background: '#fff' }}>
-                        <table style={{ width: '100%', borderCollapse: 'collapse', tableLayout: 'fixed' }}>
+                    <div className="ledger-scroll entry-scroll">
+                        <table className="erp-sheet entry-sheet freeze-2" style={{ tableLayout: 'fixed' }}>
                             <colgroup>
                                 <col style={{ width: '42px' }} />
                                 <col />
@@ -1082,7 +1112,7 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
                                             </td>
 
                                             {/* 품명 - 자동완성 */}
-                                            <td style={{ ...gridCell, position: 'relative' }}>
+                                            <td style={gridCell}>
                                                 <input
                                                     ref={el => { cellRefs.current[`${idx}-itemName`] = el; }}
                                                     style={{ ...cellInput, fontWeight: r.itemCode ? 600 : 400,
@@ -1137,7 +1167,7 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
                                                         border: '1px solid #94a3b8', borderRadius: '10px',
                                                         boxShadow: '0 16px 32px -8px rgba(0,0,0,.28)', maxHeight: 'min(52vh, 520px)', overflowY: 'auto',
                                                     }}>
-                                                        <table style={{ width: '100%', borderCollapse: 'collapse', tableLayout: 'fixed' }}>
+                                                        <table className="erp-sheet item-options" style={{ tableLayout: 'fixed' }}>
                                                             <colgroup>
                                                                 <col style={{ width: '72px' }} /><col /><col style={{ width: '180px' }} />
                                                                 <col style={{ width: '90px' }} /><col style={{ width: '130px' }} />
@@ -1332,7 +1362,7 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
                                         ? <><br />발주는 재고를 바꾸지 않습니다 — 물건이 들어와 입고 처리할 때 반영됩니다.</>
                                         : preview.stockMode === 'NONE' && <><br />현재고(JEGO)는 건드리지 않습니다 — 경영박사가 자기 규칙대로 반영합니다.</>}
                                 </p>
-                                <table className="admin-table">
+                                <div className="ledger-scroll"><table className="erp-sheet freeze-2">
                                     <thead>
                                         <tr>
                                             <th style={{ width: '50px' }}>줄</th><th>품목</th>
@@ -1344,17 +1374,17 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
                                     <tbody>
                                         {preview.lines.map(l => (
                                             <tr key={l.editNo}>
-                                                <td>{l.editNo}</td>
-                                                <td>{l.itemName} <span style={{ color: '#64748b' }}>{l.gyu}</span></td>
-                                                <td style={{ textAlign: 'right' }}>{won(l.ea)}</td>
-                                                <td style={{ textAlign: 'right' }}>{won(l.price)}</td>
-                                                <td style={{ textAlign: 'right' }}>{won(l.gum)}</td>
-                                                <td style={{ textAlign: 'right' }}>{won(l.vat)}</td>
-                                                <td style={{ color: '#64748b', fontSize: '0.85rem' }}>{l.remark}</td>
+                                                <td data-label="줄">{l.editNo}</td>
+                                                <td data-label="품목">{l.itemName} <span style={{ color: '#64748b' }}>{l.gyu}</span></td>
+                                                <td data-label="수량" style={{ textAlign: 'right' }}>{won(l.ea)}</td>
+                                                <td data-label="단가" style={{ textAlign: 'right' }}>{won(l.price)}</td>
+                                                <td data-label="공급가" style={{ textAlign: 'right' }}>{won(l.gum)}</td>
+                                                <td data-label="부가세" style={{ textAlign: 'right' }}>{won(l.vat)}</td>
+                                                <td data-label="적요" style={{ color: '#64748b', fontSize: '0.85rem' }}>{l.remark}</td>
                                             </tr>
                                         ))}
                                     </tbody>
-                                </table>
+                                </table></div>
                                 <div style={{ textAlign: 'right', marginTop: '12px' }}>
                                     합계 <strong style={{ fontSize: '1.1rem' }}>{won(preview.totalAmount)}</strong>원 · 부가세 {won(preview.totalVat)}원
                                     {isOrder && (
@@ -1373,24 +1403,49 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
             {/* ── 재고 조회 탭 ── */}
             {tab === 'stock' && (() => {
                 const q = stockQuery.trim();
-                const filtered = (stockAll || []).filter(item =>
-                    (!stockLowOnly || Number(item.JEGO) <= 0)
-                    && (!q || matchesSearchText(`${item.ITEM} ${item.GYU}`, q) || String(item.CODE) === q));
-                const shown = filtered.slice(0, stockLimit);
+                const supplier = suppliers.get(supplierCode);
+                const choices = [...suppliers.values()].filter(v => !supplierQuery.trim() ||
+                    matchesSearchText(v.name, supplierQuery.trim()) || v.code.includes(supplierQuery.trim()));
+                const filtered = searchStock((stockAll || []).filter(item =>
+                    (!supplierCode || supplier?.items.has(String(item.CODE))) &&
+                    (!stockLowOnly || Number(item.JEGO) <= 0)), q);
+
                 return (
                     <section className="admin-section">
                         <div className="admin-section-header">ERP 현재고 조회</div>
-                        <div className="admin-section-body">
+                        <div className="admin-section-body stock-view">
+                            <div className="supplier-picker">
+                                <input type="search" aria-label="구매처 검색" placeholder="구매처 이름 또는 코드 검색"
+                                    value={supplierQuery} onChange={e => setSupplierQuery(e.target.value)} />
+                                <div className="ledger-scroll">
+                                    <table className="erp-sheet" aria-label="구매처 목록">
+                                        <thead><tr><th>구매처</th><th>품목 수</th></tr></thead>
+                                        <tbody>
+                                            {[{ code: '', name: '전체 품목', items: { size: stockAll?.length ?? 0 } }, ...choices].map(v =>
+                                                <tr key={v.code} className={supplierCode === v.code ? 'active' : ''}
+                                                    onClick={() => { setSupplierCode(v.code); if (!v.code) setSupplierQuery(''); }}>
+                                                    <td><button aria-pressed={supplierCode === v.code}>{v.name}</button></td>
+                                                    <td>{won(v.items.size)}</td>
+                                                </tr>)}
+                                        </tbody>
+                                    </table>
+                                </div>
+                                <small role="status">{purchases === false ? '구매처를 불러오지 못했습니다. 새로고침해 주세요.' :
+                                    purchases === null ? '구매처 조회 중…' : !choices.length ? '일치하는 구매처가 없습니다.' :
+                                    '매입 이력이 있는 구매처입니다. 현재고는 매장 전체 수량입니다.'}</small>
+
+                            </div>
+                            <div className="stock-results">
                             <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap', marginBottom: '16px' }}>
-                                <div style={{ position: 'relative', flex: '1 1 240px', minWidth: '240px' }}>
+                                <div style={{ position: 'relative', flex: '1 1 240px', minWidth: 0 }}>
                                     <input className="admin-input-small" style={{ width: '100%', boxSizing: 'border-box', paddingRight: '50px' }} value={stockQuery}
-                                        onChange={e => { setStockQuery(e.target.value); setStockLimit(200); }}
-                                        placeholder="품명, 규격 또는 품목코드로 걸러 보세요 (영문 자판으로 쳐도 됩니다)" autoFocus />
-                                    <AdminSearchClearButton value={stockQuery} onClear={() => { setStockQuery(''); setStockLimit(200); }} />
+                                        onChange={e => { setStockQuery(e.target.value); }}
+                                        placeholder="품명 또는 규격 검색" autoFocus />
+                                    <AdminSearchClearButton value={stockQuery} onClear={() => { setStockQuery(''); }} />
                                 </div>
                                 <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.9rem' }}>
                                     <input type="checkbox" checked={stockLowOnly}
-                                        onChange={e => { setStockLowOnly(e.target.checked); setStockLimit(200); }} />
+                                        onChange={e => { setStockLowOnly(e.target.checked); }} />
                                     재고 0 이하만
                                 </label>
                                 <button type="button" className="action-btn" disabled={stockBusy} onClick={loadStock}>
@@ -1411,43 +1466,9 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
                                     조건에 맞는 품목이 없습니다.
                                 </p>
                             ) : (
-                                <>
-                                    <table className="admin-table">
-                                        <thead>
-                                            <tr>
-                                                <th>코드</th><th>품명</th><th>규격</th><th>단위</th>
-                                                <th style={{ textAlign: 'right' }}>현재고</th>
-                                                <th style={{ textAlign: 'right' }}>입고가</th>
-                                                <th style={{ textAlign: 'right' }}>출고A가</th>
-                                                <th style={{ textAlign: 'right' }}>출고B가</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody>
-                                            {shown.map(item => (
-                                                <tr key={item.CODE}>
-                                                    <td style={{ fontFamily: 'monospace', color: '#64748b' }}>{item.CODE}</td>
-                                                    <td style={{ fontWeight: 700 }}>{item.ITEM}</td>
-                                                    <td>{item.GYU}</td>
-                                                    <td>{item.DANWI}</td>
-                                                    <td style={{ textAlign: 'right', fontWeight: 700, color: Number(item.JEGO) <= 0 ? '#dc2626' : undefined }}>
-                                                        {Number(item.JEGO).toLocaleString()}
-                                                    </td>
-                                                    <td style={{ textAlign: 'right' }}>{Math.round(Number(item.INPR)).toLocaleString()}</td>
-                                                    <td style={{ textAlign: 'right' }}>{Math.round(Number(item.OUTA)).toLocaleString()}</td>
-                                                    <td style={{ textAlign: 'right' }}>{Math.round(Number(item.OUTB)).toLocaleString()}</td>
-                                                </tr>
-                                            ))}
-                                        </tbody>
-                                    </table>
-                                    {filtered.length > shown.length && (
-                                        <div style={{ textAlign: 'center', marginTop: '14px' }}>
-                                            <button type="button" className="action-btn" onClick={() => setStockLimit(n => n + 300)}>
-                                                더 보기 ({shown.length.toLocaleString()} / {filtered.length.toLocaleString()})
-                                            </button>
-                                        </div>
-                                    )}
-                                </>
+                                <StockSheet key={JSON.stringify([supplierCode,q,stockLowOnly])} items={filtered} supplier={supplier} />
                             )}
+                            </div>
                         </div>
                     </section>
                 );
@@ -1509,7 +1530,7 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
                                     );
                                 })()}
                                 <div style={{ overflowX: 'auto' }}>
-                                    <table className="admin-table">
+                                    <div className="ledger-scroll"><table className="erp-sheet freeze-3">
                                         <thead>
                                             <tr>
                                                 <th></th><th>상태</th><th>품명</th><th>규격</th>
@@ -1526,36 +1547,36 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
                                         <tbody>
                                             {reorder.items.map(item => (
                                                 <tr key={item.CODE}>
-                                                    <td><input type="checkbox" checked={!!picked[item.CODE]}
+                                                    <td data-label="작업"><input type="checkbox" checked={!!picked[item.CODE]}
                                                         onChange={e => setPicked(prev => ({ ...prev, [item.CODE]: e.target.checked }))} /></td>
-                                                    <td>
+                                                    <td data-label="상태">
                                                         <span style={{
                                                             fontSize: '0.78rem', fontWeight: 700, padding: '3px 9px', borderRadius: '999px', whiteSpace: 'nowrap',
                                                             background: ['#fee2e2', '#ffedd5', '#e0f2fe'][item.urgency],
                                                             color: ['#b91c1c', '#c2410c', '#0369a1'][item.urgency],
                                                         }}>{['품절', '긴급', '권장'][item.urgency]}</span>
                                                     </td>
-                                                    <td style={{ fontWeight: 700 }}>{item.ITEM}</td>
-                                                    <td>{item.GYU}</td>
-                                                    <td style={{ textAlign: 'right', fontWeight: 700, color: Number(item.JEGO) <= 0 ? '#dc2626' : undefined }}
+                                                    <td data-label="품명" style={{ fontWeight: 700 }}>{item.ITEM}</td>
+                                                    <td data-label="규격">{item.GYU}</td>
+                                                    <td data-label="현재고" style={{ textAlign: 'right', fontWeight: 700, color: Number(item.JEGO) <= 0 ? '#dc2626' : undefined }}
                                                         title={item.negativeStock ? 'ERP 재고가 음수입니다. 경영박사에서 확인해 주세요.' : ''}>
                                                         {Number(item.JEGO).toLocaleString()}{item.negativeStock ? ' ⚠' : ''}
                                                     </td>
-                                                    <td style={{ textAlign: 'right' }}>{item.dailyAvg}</td>
-                                                    <td style={{ textAlign: 'right' }}>{item.daysLeft <= 0 ? '품절' : `${item.daysLeft}일`}</td>
-                                                    <td style={{ textAlign: 'right' }}>{item.leadDays}일</td>
-                                                    <td style={{ textAlign: 'right' }}>{item.incoming > 0 ? Number(item.incoming).toLocaleString() : ''}</td>
-                                                    <td style={{ textAlign: 'right', fontWeight: 700, color: 'var(--admin-primary)' }}>
+                                                    <td data-label="하루 평균" style={{ textAlign: 'right' }}>{item.dailyAvg}</td>
+                                                    <td data-label="남은 일수" style={{ textAlign: 'right' }}>{item.daysLeft <= 0 ? '품절' : `${item.daysLeft}일`}</td>
+                                                    <td data-label="입고 기간" style={{ textAlign: 'right' }}>{item.leadDays}일</td>
+                                                    <td data-label="입고 예정" style={{ textAlign: 'right' }}>{item.incoming > 0 ? Number(item.incoming).toLocaleString() : ''}</td>
+                                                    <td data-label="추천 수량" style={{ textAlign: 'right', fontWeight: 700, color: 'var(--admin-primary)' }}>
                                                         {Number(item.suggestQty).toLocaleString()}
                                                     </td>
-                                                    <td>{item.lastVendorName}</td>
-                                                    <td style={{ textAlign: 'right' }}>
+                                                    <td data-label="최근 매입처">{item.lastVendorName}</td>
+                                                    <td data-label="최근 단가" style={{ textAlign: 'right' }}>
                                                         {item.lastPrice != null ? Number(item.lastPrice).toLocaleString() : ''}
                                                     </td>
                                                 </tr>
                                             ))}
                                         </tbody>
-                                    </table>
+                                    </table></div>
                                 </div>
                             </>
                         )}
@@ -1611,7 +1632,7 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
                                 선택한 기간에 {noun} 기록이 없습니다.
                             </p>
                         ) : (
-                            <table className="admin-table">
+                            <div className="ledger-scroll"><table className="erp-sheet freeze-3">
                                 <thead>
                                     <tr>
                                         <th>일자</th><th>전표</th><th>매입처</th><th>품목</th>
@@ -1624,10 +1645,10 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
                                         <tr key={`${row.erpDate}-${row.voucherNo}-${row.vendorCode}`}
                                             onClick={() => showHistoryDetail(row)}
                                             style={{ cursor: 'pointer' }} title="눌러서 전표 상세 보기">
-                                            <td>{row.erpDate}</td>
-                                            <td style={{ fontFamily: 'monospace', color: '#64748b' }}>{row.ilTable} · {row.voucherNo}</td>
-                                            <td>{row.vendorName || row.vendorCode}</td>
-                                            <td>
+                                            <td data-label="일자">{row.erpDate}</td>
+                                            <td data-label="전표" style={{ fontFamily: 'monospace', color: '#64748b' }}>No. {row.voucherNo}</td>
+                                            <td data-label="매입처">{row.vendorName || row.vendorCode}</td>
+                                            <td data-label="품목">
                                                 <div style={{ fontSize: '0.88rem' }}>
                                                     {row.firstItem || '-'}
                                                     {Number(row.lineCount) > 1 && (
@@ -1637,12 +1658,12 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
                                                     )}
                                                 </div>
                                             </td>
-                                            <td style={{ textAlign: 'right' }}>{won(row.totalAmount)}</td>
-                                            <td style={{ color: '#64748b', fontSize: '0.85rem' }}>
+                                            <td data-label="금액" style={{ textAlign: 'right' }}>{won(row.totalAmount)}</td>
+                                            <td data-label="등록" style={{ color: '#64748b', fontSize: '0.85rem' }}>
                                                 경영박사<br />
                                                 <span style={{ color: '#94a3b8' }}>{(isOrder ? row.orderRequestId : row.localLogId) ? '이 화면에서 등록' : 'ERP 전표'}</span>
                                             </td>
-                                            <td>
+                                            <td data-label="상태">
                                                 <span style={{
                                                     fontSize: '0.8rem', fontWeight: 700, padding: '3px 9px', borderRadius: '999px',
                                                     background: row.status === 'CANCELLED' ? '#fee2e2' : '#dcfce7',
@@ -1651,7 +1672,7 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
                                                     기록됨
                                                 </span>
                                             </td>
-                                            <td style={{ textAlign: 'right' }}>
+                                            <td data-label="작업" style={{ textAlign: 'right' }}>
                                                 {(isOrder ? row.orderRequestId : row.localLogId) && (
                                                     <button className="action-btn delete" onClick={e => { e.stopPropagation(); cancel({ ...row, id: row.localLogId }); }} disabled={!!busy || !writeEnabled}>
                                                         취소
@@ -1661,7 +1682,7 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
                                         </tr>
                                     ))}
                                 </tbody>
-                            </table>
+                            </table></div>
                         )}
                     </div>
                 </section>
@@ -1689,7 +1710,7 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
                             </div>
                         </div>
                         <div style={{ padding: '20px 22px' }}>
-                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(130px, 1fr))', gap: '10px', marginBottom: '18px' }}>
+                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '10px', marginBottom: '18px' }}>
                                 {[
                                     ['매입처', historyDetail.vendorName || historyDetail.vendorCode],
                                     ['구분', isOrder ? '발주' : '매입(입고)'],
@@ -1703,7 +1724,7 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
                                 ))}
                             </div>
                             <div style={{ overflowX: 'auto', border: '1px solid #cbd5e1', borderRadius: '8px' }}>
-                                <table className="admin-table" style={{ minWidth: '900px' }}>
+                                <div className="ledger-scroll"><table className="erp-sheet freeze-2" style={{ minWidth: '900px' }}>
                                     <thead><tr>
                                         <th style={{ width: '55px' }}>No</th><th>품명</th><th>규격</th><th>단위</th>
                                         <th style={{ textAlign: 'right' }}>수량</th><th style={{ textAlign: 'right' }}>단가</th>
@@ -1711,15 +1732,15 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
                                     </tr></thead>
                                     <tbody>{(historyDetail.lines || []).map((line, i) => (
                                         <tr key={`${line.editNo}-${line.itemCode}`}>
-                                            <td>{line.editNo || i + 1}</td><td>{line.itemName}</td><td>{line.gyu}</td><td>{line.danwi}</td>
-                                            <td style={{ textAlign: 'right' }}>{won(line.ea)}</td>
-                                            <td style={{ textAlign: 'right' }}>{won(line.price)}</td>
-                                            <td style={{ textAlign: 'right' }}>{won(line.gum)}</td>
-                                            <td style={{ textAlign: 'right' }}>{won(line.vat)}</td>
-                                            <td style={{ color: '#64748b' }}>{line.remark}</td>
+                                            <td data-label="No">{line.editNo || i + 1}</td><td data-label="품명">{line.itemName}</td><td data-label="규격">{line.gyu}</td><td data-label="단위">{line.danwi}</td>
+                                            <td data-label="수량" style={{ textAlign: 'right' }}>{won(line.ea)}</td>
+                                            <td data-label="단가" style={{ textAlign: 'right' }}>{won(line.price)}</td>
+                                            <td data-label="공급가" style={{ textAlign: 'right' }}>{won(line.gum)}</td>
+                                            <td data-label="부가세" style={{ textAlign: 'right' }}>{won(line.vat)}</td>
+                                            <td data-label="적요" style={{ color: '#64748b' }}>{line.remark}</td>
                                         </tr>
                                     ))}</tbody>
-                                </table>
+                                </table></div>
                             </div>
                             <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '16px', alignItems: 'center' }}>
                                 <span style={{ color: '#64748b' }}>품목 {historyDetail.lines?.length || 0}건</span>
@@ -1744,7 +1765,7 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
                             </h3>
                             <button className="action-btn" onClick={() => setRecent(null)}>닫기</button>
                         </div>
-                        <table className="admin-table">
+                        <div className="ledger-scroll"><table className="erp-sheet freeze-3">
                             <thead>
                                 <tr>
                                     <th>일자</th><th>구분</th><th>거래처</th>
@@ -1754,16 +1775,16 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
                             <tbody>
                                 {recent.rows.map((r, i) => (
                                     <tr key={i}>
-                                        <td>{r.dDATE}</td>
-                                        <td>{KIND_LABELS[r.KIND] || r.KIND}</td>
-                                        <td>{r.custName || r.CUST}</td>
-                                        <td style={{ textAlign: 'right' }}>{Number(r.EA || 0).toLocaleString('ko-KR')}</td>
-                                        <td style={{ textAlign: 'right' }}>{won(Math.round(r.PRICE || 0))}</td>
-                                        <td style={{ textAlign: 'right' }}>{won(Math.round(r.GUM || 0))}</td>
+                                        <td data-label="일자">{r.dDATE}</td>
+                                        <td data-label="구분">{KIND_LABELS[r.KIND] || r.KIND}</td>
+                                        <td data-label="거래처">{r.custName || r.CUST}</td>
+                                        <td data-label="수량" style={{ textAlign: 'right' }}>{Number(r.EA || 0).toLocaleString('ko-KR')}</td>
+                                        <td data-label="단가" style={{ textAlign: 'right' }}>{won(Math.round(r.PRICE || 0))}</td>
+                                        <td data-label="금액" style={{ textAlign: 'right' }}>{won(Math.round(r.GUM || 0))}</td>
                                     </tr>
                                 ))}
                             </tbody>
-                        </table>
+                        </table></div>
                     </div>
                 </div>
             )}

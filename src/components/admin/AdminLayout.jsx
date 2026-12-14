@@ -139,6 +139,14 @@ const AdminLayout = ({
                         <span style={{ fontWeight: 600 }}>카테고리 설정</span>
                     </NavLink>
                     <NavLink
+                        to="/admin/sales"
+                        className={({ isActive }) => `admin-nav-item ${isActive ? 'active' : ''}`}
+                        style={{ textDecoration: 'none' }}
+                    >
+                        <span style={{ fontSize: '1.2rem' }}>📊</span>
+                        <span style={{ fontWeight: 600 }}>매출 조회</span>
+                    </NavLink>
+                    <NavLink
                         to="/admin/erp-receiving"
                         className={({ isActive }) => `admin-nav-item ${isActive ? 'active' : ''}`}
                         style={{ textDecoration: 'none' }}
