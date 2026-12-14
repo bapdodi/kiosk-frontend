@@ -139,14 +139,6 @@ const AdminLayout = ({
                         <span style={{ fontWeight: 600 }}>카테고리 설정</span>
                     </NavLink>
                     <NavLink
-                        to="/admin/erp-bak"
-                        className={({ isActive }) => `admin-nav-item ${isActive ? 'active' : ''}`}
-                        style={{ textDecoration: 'none' }}
-                    >
-                        <span style={{ fontSize: '1.2rem' }}>📦</span>
-                        <span style={{ fontWeight: 600 }}>ERP 백업 반영</span>
-                    </NavLink>
-                    <NavLink
                         to="/admin/erp-receiving"
                         className={({ isActive }) => `admin-nav-item ${isActive ? 'active' : ''}`}
                         style={{ textDecoration: 'none' }}
@@ -169,22 +161,6 @@ const AdminLayout = ({
                     >
                         <span style={{ fontSize: '1.2rem' }}>💰</span>
                         <span style={{ fontWeight: 600 }}>금전 출납부</span>
-                    </NavLink>
-                    <NavLink
-                        to="/admin/voice-logs"
-                        className={({ isActive }) => `admin-nav-item ${isActive ? 'active' : ''}`}
-                        style={{ textDecoration: 'none' }}
-                    >
-                        <span style={{ fontSize: '1.2rem' }}>📞</span>
-                        <span style={{ fontWeight: 600 }}>AI 통화 기록</span>
-                    </NavLink>
-                    <NavLink
-                        to="/admin/search-logs"
-                        className={({ isActive }) => `admin-nav-item ${isActive ? 'active' : ''}`}
-                        style={{ textDecoration: 'none' }}
-                    >
-                        <span style={{ fontSize: '1.2rem' }}>🔍</span>
-                        <span style={{ fontWeight: 600 }}>검색 분석·태그</span>
                     </NavLink>
                     {naverEnabled && (
                         <div className="admin-nav-group">

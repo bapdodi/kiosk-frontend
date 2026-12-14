@@ -30,8 +30,8 @@ export default function AdminRoutes(layoutProps) {
         <Route path="orders" element={<OrderManagement />} />
         <Route path="naver" element={<NaverSyncPage />} />
         <Route path="erp-bak" element={<ErpBakImportPage />} />
-        <Route path="erp-receiving" element={<ErpReceivingPage />} />
-        <Route path="erp-order" element={<ErpReceivingPage mode="order" />} />
+        <Route path="erp-receiving" element={<ErpReceivingPage key="receive" />} />
+        <Route path="erp-order" element={<ErpReceivingPage key="order" mode="order" />} />
         <Route path="cash-ledger" element={<CashLedgerPage />} />
         <Route path="voice-logs" element={<VoiceLogPage />} />
         <Route path="search-logs" element={<SearchLogPage />} />
