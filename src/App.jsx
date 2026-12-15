@@ -12,6 +12,7 @@ import OrderReview from './components/OrderReview';
 import CustomerSelect from './components/CustomerSelect';
 import OrderDone from './components/OrderDone';
 import AttractScreen from './components/AttractScreen';
+import IdleWarning from './components/IdleWarning';
 import ProductCard from './components/ProductCard';
 import {
   buildCategoryNameMap,
@@ -883,8 +884,10 @@ function KioskView({
 
   // 대기 화면. 폰 손님에게는 띄우지 않는다(키오스크·PC 전용).
   const [isIdle, setIsIdle] = useState(true);
+  // 자리비움 안내를 띄우는 중인가. 이 동안은 터치가 들어와도 자동으로 연장되지 않고 "연장하기"만 이어 준다.
+  const [isIdleWarning, setIsIdleWarning] = useState(false);
 
-  // 앞 손님이 담아 둔 것을 전부 지우고 처음으로 돌린다. 시간이 지났다고 저절로 돌리지는 않는다(손님 불편).
+  // 한동안 아무 입력이 없으면 앞 손님이 담아 둔 것을 전부 지우고 처음으로 돌린다.
   const resetForNextCustomer = () => {
     goHome();
     setCart([]);
@@ -897,8 +900,11 @@ function KioskView({
     setOptionQuantities({});
     pendingOrderRequestId.current = null;
     pendingOrderPayload.current = null;
+    setIsIdleWarning(false);
     setIsIdle(true);
   };
+  const resetRef = useRef(resetForNextCustomer);
+  useEffect(() => { resetRef.current = resetForNextCustomer; });
 
   const handleGoHome = () => {
     if (cart.length > 0) {
@@ -913,6 +919,23 @@ function KioskView({
       resetForNextCustomer();
     }
   };
+
+  // 이만큼 안 만지면 안내(10초)를 띄우고, 연장하지 않으면 처음 화면으로 돌아간다. 합쳐서 2분.
+  useEffect(() => {
+    if (isMobile || isIdle || isIdleWarning) return;
+    let timer;
+    const restart = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => setIsIdleWarning(true), 110 * 1000);
+    };
+    const events = ['pointerdown', 'keydown', 'wheel', 'touchstart', 'scroll', 'kiosk-voice-activity'];
+    events.forEach(e => window.addEventListener(e, restart, { capture: true, passive: true }));
+    restart();
+    return () => {
+      clearTimeout(timer);
+      events.forEach(e => window.removeEventListener(e, restart, { capture: true }));
+    };
+  }, [isMobile, isIdle, isIdleWarning]);
 
   const navigateVoiceScreen = (target, resetSearch = false) => {
     if (submittingOrderRef.current) throw new Error('주문을 접수 중입니다. 결과를 먼저 확인해 주세요.');
@@ -955,7 +978,7 @@ function KioskView({
   };
 
   const voice = useVoiceOrder({
-    enabled: true,
+    enabled: !isIdleWarning,
     products, categoryNameMap, cart, customers,
     ui: {
       navigate: navigateVoiceScreen,
@@ -1233,6 +1256,10 @@ function KioskView({
             setIsCartOpen(true);
           }}
         />
+      )}
+
+      {!isMobile && !isIdle && isIdleWarning && (
+        <IdleWarning onExtend={() => setIsIdleWarning(false)} onTimeout={() => resetRef.current()} />
       )}
 
       {!isMobile && isIdle && <AttractScreen voiceControl={voice} onStart={() => { setIsIdle(false); setIsBuyerPick(true); }} />}

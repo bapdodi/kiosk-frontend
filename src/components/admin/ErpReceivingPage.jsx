@@ -171,6 +171,7 @@ const emptyRow = () => ({
 const COLUMNS = ['itemName', 'ea', 'price', 'remark'];
 /** 발주는 단위를 직접 고칠 수 있어 품명 다음에 단위 칸이 끼어든다. */
 const ORDER_COLUMNS = ['itemName', 'danwi', 'ea', 'price', 'remark'];
+const NO_SUPPLIER = '__none'; // 구매처 목록의 "매입 이력 없음" 가상 항목
 
 /**
  * 재고 입고 관리 페이지.
@@ -199,17 +200,27 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
     const [supplierCode, setSupplierCode] = useState('');
     const [supplierQuery, setSupplierQuery] = useState('');
     const [purchases, setPurchases] = useState(null);
+    const [supplierRev, setSupplierRev] = useState(0);    // 구매처 지정 후 목록을 다시 받게 하는 번호
+    const [assign, setAssign] = useState(null);           // { codes, query } = 구매처 지정 창
     const suppliers = useMemo(() => {
         const codes = new Set(stockAll?.map(item => String(item.CODE)));
         const groups = new Map();
+        // 실제 매입 이력이 있는 품목은 수동 지정(purchased 없음)을 무시한다. 낡은 지정이 남아 두 곳에 보이는 것을 막는다.
+        const bought = new Set((purchases || []).filter(row => row.purchased != null).map(row => String(row.itemCode)));
         for (const row of purchases || []) {
             if (!codes.has(String(row.itemCode))) continue;
+            if (row.purchased == null && bought.has(String(row.itemCode))) continue;
             const code = String(row.vendorCode);
             if (!groups.has(code)) groups.set(code, { code, name: row.vendorName || code, items: new Map() });
-            groups.get(code).items.set(String(row.itemCode), row);
+            if (!groups.get(code).items.has(String(row.itemCode))) groups.get(code).items.set(String(row.itemCode), row);
         }
         return groups;
     }, [purchases, stockAll]);
+    // 매입 전표가 한 번도 없는 품목은 어느 구매처에도 안 묶여서 따로 모아 보여 준다.
+    const unassigned = useMemo(() => {
+        const bound = new Set([...suppliers.values()].flatMap(v => [...v.items.keys()]));
+        return (stockAll || []).filter(item => !bound.has(String(item.CODE)));
+    }, [suppliers, stockAll]);
 
     useEffect(() => {
         if (tab !== 'stock') return;
@@ -222,7 +233,23 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
             .then(setPurchases)
             .catch(() => { if (!controller.signal.aborted) setPurchases(false); });
         return () => controller.abort();
-    }, [tab, stockAll]);
+    }, [tab, stockAll, supplierRev]);
+
+    const assignSupplier = async (vendorCode, vendorName) => {
+        const count = assign.codes.length;
+        if (!window.confirm(`선택한 ${count}개 품목을 「${vendorName || '지정 해제'}」에 ${vendorName ? '지정' : '해제'}합니다. 진행할까요?`)) return;
+        try {
+            const res = await fetch('/api/erp-receiving/admin/stock/suppliers/assign', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ vendorCode, itemCodes: assign.codes }),
+            });
+            if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || '저장하지 못했습니다.');
+            setAssign(null);
+            setSupplierRev(n => n + 1);
+        } catch (err) {
+            window.alert(err.message);
+        }
+    };
 
 
     const [reorder, setReorder] = useState(null);        // null = 아직 조회 전
@@ -408,7 +435,7 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
     useEffect(() => {
         load('/api/erp-receiving/admin/status', setStatus, '상태를 불러오지 못했습니다.');
         load('/api/erp-receiving/admin/vendors', setVendors, '매입처 목록을 불러오지 못했습니다.');
-        if (!isOrder) loadStock();
+        loadStock();
         if (isOrder) {
             fetch('/api/erp-receiving/admin/company').then(r => r.ok ? r.json() : {}).then(c => { orderCompany = c; }).catch(() => {});
         }
@@ -877,9 +904,8 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
                 {[
                     { key: 'entry', label: `${noun} 입력` },
                     { key: 'history', label: `이전 기록${history.length ? ` (${history.length})` : ''}` },
-                    isOrder
-                        ? { key: 'reorder', label: `발주 추천${reorder ? ` (${reorder.items.length})` : ''}` }
-                        : { key: 'stock', label: '재고 조회' },
+                    ...(isOrder ? [{ key: 'reorder', label: `발주 추천${reorder ? ` (${reorder.items.length})` : ''}` }] : []),
+                    { key: 'stock', label: '재고 조회' },
                 ].map(t => (
                     <button
                         key={t.key}
@@ -1407,7 +1433,7 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
                 const choices = [...suppliers.values()].filter(v => !supplierQuery.trim() ||
                     matchesSearchText(v.name, supplierQuery.trim()) || v.code.includes(supplierQuery.trim()));
                 const filtered = searchStock((stockAll || []).filter(item =>
-                    (!supplierCode || supplier?.items.has(String(item.CODE))) &&
+                    (!supplierCode || (supplierCode === NO_SUPPLIER ? unassigned.includes(item) : supplier?.items.has(String(item.CODE)))) &&
                     (!stockLowOnly || Number(item.JEGO) <= 0)), q);
 
                 return (
@@ -1421,7 +1447,9 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
                                     <table className="erp-sheet" aria-label="구매처 목록">
                                         <thead><tr><th>구매처</th><th>품목 수</th></tr></thead>
                                         <tbody>
-                                            {[{ code: '', name: '전체 품목', items: { size: stockAll?.length ?? 0 } }, ...choices].map(v =>
+                                            {[{ code: '', name: '전체 품목', items: { size: stockAll?.length ?? 0 } },
+                                                ...(purchases && !supplierQuery.trim() ? [{ code: NO_SUPPLIER, name: '매입 이력 없음', items: { size: unassigned.length } }] : []),
+                                                ...choices].map(v =>
                                                 <tr key={v.code} className={supplierCode === v.code ? 'active' : ''}
                                                     onClick={() => { setSupplierCode(v.code); if (!v.code) setSupplierQuery(''); }}>
                                                     <td><button aria-pressed={supplierCode === v.code}>{v.name}</button></td>
@@ -1466,10 +1494,37 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
                                     조건에 맞는 품목이 없습니다.
                                 </p>
                             ) : (
-                                <StockSheet key={JSON.stringify([supplierCode,q,stockLowOnly])} items={filtered} supplier={supplier} />
+                                <StockSheet key={JSON.stringify([supplierCode,q,stockLowOnly,supplierRev])} items={filtered} supplier={supplier}
+                                    title={supplierCode === NO_SUPPLIER ? '매입 이력 없음' : undefined}
+                                    onAssign={codes => setAssign({ codes, query: '' })} />
                             )}
                             </div>
                         </div>
+                        {assign && (() => {
+                            const kw = assign.query.trim();
+                            const list = vendors.filter(v => !kw || matchesSearchText(v.NAME, kw) || String(v.CODE).includes(kw));
+                            return <div role="dialog" aria-modal="true" aria-label="구매처 지정" className="assign-backdrop"
+                                style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,.5)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                                onClick={() => setAssign(null)}>
+                                <div style={{ background: '#fff', borderRadius: 12, padding: 20, width: 'min(420px, 92vw)', maxHeight: '80vh', display: 'flex', flexDirection: 'column', gap: 10 }}
+                                    onClick={e => e.stopPropagation()}>
+                                    <b>{assign.codes.length}개 품목의 구매처 지정</b>
+                                    <input className="admin-input-small" autoFocus placeholder="구매처 이름 또는 코드 검색" value={assign.query}
+                                        onChange={e => setAssign({ ...assign, query: e.target.value })} />
+                                    <div style={{ overflowY: 'auto', flex: 1, border: '1px solid #e2e8f0', borderRadius: 8 }}>
+                                        {list.length === 0 && <p style={{ margin: 12, color: '#94a3b8' }}>일치하는 구매처가 없습니다.</p>}
+                                        {list.map(v => <button key={v.CODE} type="button" onClick={() => assignSupplier(Number(v.CODE), v.NAME)}
+                                            style={{ display: 'block', width: '100%', textAlign: 'left', padding: '10px 12px', border: 'none', borderBottom: '1px solid #f1f5f9', background: 'none', cursor: 'pointer' }}>
+                                            {v.NAME} <small style={{ color: '#94a3b8' }}>{v.CODE}</small>
+                                        </button>)}
+                                    </div>
+                                    <div style={{ display: 'flex', gap: 8, justifyContent: 'space-between' }}>
+                                        <button type="button" className="action-btn" onClick={() => assignSupplier(null, '')}>지정 해제</button>
+                                        <button type="button" className="action-btn" onClick={() => setAssign(null)}>닫기</button>
+                                    </div>
+                                </div>
+                            </div>;
+                        })()}
                     </section>
                 );
             })()}

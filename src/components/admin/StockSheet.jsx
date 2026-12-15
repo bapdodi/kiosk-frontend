@@ -3,10 +3,11 @@ import { useRef, useState } from 'react';
 const format = value => value == null ? '—' : value.toLocaleString('ko-KR');
 const compare = new Intl.Collator('ko', { numeric: true });
 
-export default function StockSheet({ items, supplier }) {
+export default function StockSheet({ items, supplier, title, onAssign }) {
   const [sort, setSort] = useState(null);
   const [limit, setLimit] = useState(200);
   const [notice, setNotice] = useState('');
+  const [checked, setChecked] = useState(() => new Set()); // 인쇄용으로 체크한 품목코드
   const table = useRef(null);
   const [selection, setSelection] = useState(null);
   const dragging = useRef(false);
@@ -54,6 +55,32 @@ export default function StockSheet({ items, supplier }) {
     return result.join('\n');
   }
 
+  const toggle = code => setChecked(prev => {
+    const next = new Set(prev);
+    if (!next.delete(code)) next.add(code);
+    return next;
+  });
+
+  // 새 창에 표만 그려 인쇄한다. 화면 레이아웃(고정 열·스크롤)에 영향받지 않는다.
+  function print(onlyChecked) {
+    const data = onlyChecked ? rows.filter(item => checked.has(item.CODE)) : rows;
+    const w = window.open('', '_blank');
+    if (!w) { setNotice('팝업이 차단됐습니다. 팝업을 허용해 주세요.'); return; }
+    const esc = v => String(v).replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
+    w.document.write(`<!doctype html><meta charset="utf-8"><title>${esc(title || supplier?.name || '전체 품목')} 재고</title>
+<style>body{font:12px sans-serif}table{border-collapse:collapse;width:100%}th,td{border:1px solid #999;padding:3px 6px}
+th{background:#eee}thead{display:table-header-group}tr{break-inside:avoid}td.n{text-align:right}</style>
+<h3>${esc(title || supplier?.name || '전체 품목')} · ${data.length}종 · ${new Date().toLocaleDateString('ko-KR')}</h3>
+<table><thead><tr>${columns.map(([label]) => `<th>${label}</th>`).join('')}</tr></thead><tbody>${data.map(item =>
+      '<tr>' + columns.map(([,field]) => {
+        const v = value(item, field);
+        return `<td${typeof v === 'number' ? ' class="n"' : ''}>${esc(format(v) === '—' ? '' : typeof v === 'number' ? format(v) : v)}</td>`;
+      }).join('') + '</tr>').join('')}</tbody></table>`);
+    w.document.close();
+    w.focus();
+    w.print();
+  }
+
   async function copy(all) {
     try {
       await navigator.clipboard.writeText(text(all));
@@ -65,10 +92,13 @@ export default function StockSheet({ items, supplier }) {
 
   return <>
     <div className="sheet-tools">
-      <b>{supplier?.name || '전체 품목'} · {format(items.length)}종</b>
+      <b>{title || supplier?.name || '전체 품목'} · {format(items.length)}종</b>
       <small role="status">{notice || '열 제목으로 정렬 · 드래그 후 Ctrl+C'}</small>
       <button disabled={!selection} onClick={() => copy(false)}>선택 복사</button>
       <button onClick={() => copy(true)}>전체 복사</button>
+      <button disabled={!checked.size} onClick={() => print(true)}>선택 인쇄 ({checked.size})</button>
+      <button onClick={() => print(false)}>전체 인쇄</button>
+      {onAssign && <button disabled={!checked.size} onClick={() => onAssign([...checked].map(Number))}>구매처 지정 ({checked.size})</button>}
     </div>
     <div className="ledger-scroll">
       <table ref={table} className="erp-sheet freeze-2 stock-sheet" aria-label="품목별 재고"
@@ -80,7 +110,9 @@ export default function StockSheet({ items, supplier }) {
           e.clipboardData.setData('text/plain',text(false));
           setNotice('선택 영역 복사됨');
         }}>
-        <thead><tr><th>No.</th>{columns.map(([label,field]) => {
+        <thead><tr><th><input type="checkbox" aria-label="전체 선택" title="전체 선택"
+          checked={rows.length > 0 && checked.size === rows.length}
+          onChange={e => setChecked(e.target.checked ? new Set(rows.map(item => item.CODE)) : new Set())} /></th>{columns.map(([label,field]) => {
           const direction = sort?.field === field ? sort.direction : 0;
           return <th key={field} aria-sort={direction ? direction > 0 ? 'ascending' : 'descending' : 'none'}>
             <button onClick={() => {
@@ -91,7 +123,8 @@ export default function StockSheet({ items, supplier }) {
           </th>;
         })}</tr></thead>
         <tbody>{visible.map((item,r) => <tr key={item.CODE}>
-          <td>{r+1}</td>
+          <td><input type="checkbox" aria-label={`${item.ITEM} 인쇄 선택`} checked={checked.has(item.CODE)}
+            onChange={() => toggle(item.CODE)} /> {r+1}</td>
           {columns.map(([,field],c) => {
             const v = value(item,field);
             return <td key={field} tabIndex={r === end[0] && c === end[1] ? 0 : -1}
