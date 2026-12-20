@@ -435,7 +435,7 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
     useEffect(() => {
         load('/api/erp-receiving/admin/status', setStatus, '상태를 불러오지 못했습니다.');
         load('/api/erp-receiving/admin/vendors', setVendors, '매입처 목록을 불러오지 못했습니다.');
-        loadStock();
+        if (!isOrder) loadStock();
         if (isOrder) {
             fetch('/api/erp-receiving/admin/company').then(r => r.ok ? r.json() : {}).then(c => { orderCompany = c; }).catch(() => {});
         }
@@ -904,8 +904,9 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
                 {[
                     { key: 'entry', label: `${noun} 입력` },
                     { key: 'history', label: `이전 기록${history.length ? ` (${history.length})` : ''}` },
-                    ...(isOrder ? [{ key: 'reorder', label: `발주 추천${reorder ? ` (${reorder.items.length})` : ''}` }] : []),
-                    { key: 'stock', label: '재고 조회' },
+                    isOrder
+                        ? { key: 'reorder', label: `발주 추천${reorder ? ` (${reorder.items.length})` : ''}` }
+                        : { key: 'stock', label: '재고 조회' },
                 ].map(t => (
                     <button
                         key={t.key}
