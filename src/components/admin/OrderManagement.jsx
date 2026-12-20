@@ -3,9 +3,7 @@ import { useOutletContext } from 'react-router-dom';
 
 import { printStatement, exportStatementXlsx } from '../../utils/statement';
 import { matchesCustomerSearch } from '../../utils/search';
-import { loadEasyCheckSettings, requestEasyCheckCancel } from '../../utils/easycheck';
 import AdminSearchClearButton from './AdminSearchClearButton';
-import { EasyCheckPayModal, EasyCheckSettingsModal } from './EasyCheckPaymentModal';
 
 // 브라우저 현지 시각 기준 YYYY-MM-DD. toISOString() 은 UTC 라서 한국에서는
 // 오전 9시 전 주문이 전날로 잡혀 '오늘' 필터에서 빠진다.
@@ -28,10 +26,6 @@ const OrderManagement = () => {
     const startDate = startDateInput ?? today;
     const endDate = endDateInput ?? today;
     const [orderSearchQuery, setOrderSearchQuery] = useState('');
-    const [easyCheckSettings, setEasyCheckSettings] = useState(() => loadEasyCheckSettings());
-    const [showEasyCheckSettings, setShowEasyCheckSettings] = useState(false);
-    const [paymentTargetOrder, setPaymentTargetOrder] = useState(null);
-    const [cancellingPayment, setCancellingPayment] = useState(false);
 
     const deleteOrder = async (orderId) => {
         if (!window.confirm('주문 내역을 삭제하시겠습니까?')) return;
@@ -81,47 +75,6 @@ const OrderManagement = () => {
     const handleExportStatementXlsx = (order) => {
         if (!order) return;
         exportStatementXlsx(order);
-    };
-
-    const handleOrderPaid = (updated) => {
-        setOrders(prev => prev.map(o => o.id === updated.id ? updated : o));
-        setSelectedOrder(prev => prev?.id === updated.id ? updated : prev);
-    };
-
-    const handleCancelCardPayment = async (order) => {
-        if (!order || order.paymentStatus !== 'PAID') return;
-        const amt = order.paidAmount ?? order.totalAmount ?? 0;
-        if (!window.confirm(`${order.customerName}님 카드 결제(₩${amt.toLocaleString()}, 승인번호 ${order.cardApprovalNo || '-'})를 취소하시겠습니까?`)) {
-            return;
-        }
-        setCancellingPayment(true);
-        try {
-            const cancelRes = await requestEasyCheckCancel({
-                amount: amt,
-                approvalNo: order.cardApprovalNo,
-                approvalDate: order.cardApprovalDate,
-                installment: order.cardInstallment || '00',
-                tranSeq: order.cardTranSeq,
-                orderId: order.id,
-            }, easyCheckSettings);
-            const res = await fetch(`/api/orders/admin/${order.id}/payment/cancel`, {
-                method: 'PUT',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    approvalNo: cancelRes.approvalNo,
-                    approvalDate: cancelRes.approvalDate,
-                    tranSeq: cancelRes.tranSeq,
-                }),
-            });
-            if (!res.ok) throw new Error(`서버 반영 실패 (${res.status})`);
-            const updated = await res.json();
-            handleOrderPaid(updated);
-            alert('카드 결제가 취소되었습니다.');
-        } catch (err) {
-            alert(`카드 결제 취소 실패: ${err.message}`);
-        } finally {
-            setCancellingPayment(false);
-        }
     };
 
     const formatTime = (isoString) => {
@@ -242,39 +195,8 @@ const OrderManagement = () => {
                                 <span style={{ fontSize: '1.1rem', fontWeight: 600, opacity: 0.8 }}>총 결제 금액</span>
                                 <span style={{ fontSize: '1.8rem', fontWeight: 900 }}>₩{selectedOrder.totalAmount.toLocaleString()}</span>
                             </div>
-
-                            {selectedOrder.paymentStatus === 'PAID' && (
-                                <div style={{ marginTop: '14px', padding: '16px 20px', borderRadius: '18px', background: '#ecfdf5', border: '1px solid #a7f3d0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-                                    <div style={{ fontSize: '0.88rem', color: '#065f46', lineHeight: 1.5 }}>
-                                        <strong>💳 카드 선결제 완료</strong> ({selectedOrder.cardIssuerName || '신용카드'} {selectedOrder.cardMaskedNo || ''})<br />
-                                        승인번호: <b>{selectedOrder.cardApprovalNo}</b> · {selectedOrder.cardInstallment && selectedOrder.cardInstallment !== '00' ? `${Number(selectedOrder.cardInstallment)}개월` : '일시불'}
-                                    </div>
-                                    <button
-                                        type="button"
-                                        disabled={cancellingPayment}
-                                        onClick={() => handleCancelCardPayment(selectedOrder)}
-                                        style={{ border: 'none', borderRadius: '12px', padding: '10px 14px', background: '#fef2f2', color: '#dc2626', fontWeight: 800, cursor: 'pointer' }}
-                                    >
-                                        {cancellingPayment ? '취소 중...' : '카드 결제 취소'}
-                                    </button>
-                                </div>
-                            )}
-                            {selectedOrder.paymentStatus === 'CANCELLED' && (
-                                <div style={{ marginTop: '14px', padding: '12px 18px', borderRadius: '14px', background: '#fef2f2', color: '#b91c1c', fontSize: '0.88rem', fontWeight: 700 }}>
-                                    카드 결제가 취소된 주문입니다 (원승인번호: {selectedOrder.cardApprovalNo || '-'}).
-                                </div>
-                            )}
                         </div>
-                        <div style={{ padding: '0 30px 30px 30px', display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
-                            {selectedOrder.paymentStatus !== 'PAID' && selectedOrder.status !== 'cancelled' && selectedOrder.totalAmount > 0 && (
-                                <button
-                                    type="button"
-                                    onClick={() => setPaymentTargetOrder(selectedOrder)}
-                                    style={{ flex: 1, minWidth: '140px', padding: '18px', borderRadius: '18px', border: 'none', background: '#2563eb', color: 'white', fontWeight: 800, fontSize: '1rem', cursor: 'pointer' }}
-                                >
-                                    💳 카드 결제
-                                </button>
-                            )}
+                        <div style={{ padding: '0 30px 30px 30px', display: 'flex', gap: '12px' }}>
                             <button
                                 onClick={() => handlePrintStatement(selectedOrder)}
                                 style={{ flex: 1, padding: '18px', borderRadius: '18px', border: 'none', background: '#1e293b', color: 'white', fontWeight: 800, fontSize: '1rem', cursor: 'pointer' }}
@@ -302,18 +224,6 @@ const OrderManagement = () => {
                     <p style={{ color: '#64748b', fontSize: '1rem', fontWeight: 500 }}>실시간으로 들어오는 주문을 관리하고 처리 상태를 업데이트하세요.</p>
                 </div>
                 <div className="order-stats-row" style={{ display: 'flex', gap: '20px', alignItems: 'stretch', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                    <div className="admin-stat-card" style={{ padding: '15px 20px', display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: '8px', minWidth: '180px' }}>
-                        <span style={{ fontSize: '0.85rem', color: '#64748b', fontWeight: 700 }}>
-                            이지체크 ({easyCheckSettings.mode === 'mock' ? '테스트 모드' : easyCheckSettings.mode.toUpperCase()})
-                        </span>
-                        <button
-                            type="button"
-                            onClick={() => setShowEasyCheckSettings(true)}
-                            style={{ border: 'none', borderRadius: '12px', padding: '10px 14px', background: '#eff6ff', color: '#1d4ed8', fontWeight: 800, cursor: 'pointer' }}
-                        >
-                            ⚙️ 결제기 설정
-                        </button>
-                    </div>
                     <div className="admin-stat-card" style={{ padding: '15px 20px', display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: '8px', minWidth: '190px' }}>
                         <span style={{ fontSize: '0.85rem', color: '#64748b', fontWeight: 700 }}>
                             주문 알림음 {isSoundEnabled ? '켜짐' : '꺼짐'}
@@ -480,16 +390,6 @@ const OrderManagement = () => {
                                     <div style={{ fontWeight: 900, fontSize: '1.1rem', color: '#1e293b' }}>
                                         ₩{order.totalAmount.toLocaleString()}
                                     </div>
-                                    {order.paymentStatus === 'PAID' && (
-                                        <div style={{ fontSize: '0.75rem', fontWeight: 800, color: '#047857', marginTop: '4px' }}>
-                                            💳 카드승인 ({order.cardApprovalNo})
-                                        </div>
-                                    )}
-                                    {order.paymentStatus === 'CANCELLED' && (
-                                        <div style={{ fontSize: '0.75rem', fontWeight: 800, color: '#dc2626', marginTop: '4px' }}>
-                                            결제취소됨
-                                        </div>
-                                    )}
                                 </td>
                                 <td data-label="상태 설정" style={{ textAlign: 'center' }}>
                                     <div style={{ display: 'inline-flex', position: 'relative' }}>
@@ -515,15 +415,6 @@ const OrderManagement = () => {
                                     </div>
                                 </td>
                                 <td data-label="관리" className="order-actions" style={{ textAlign: 'right' }}>
-                                    {order.paymentStatus !== 'PAID' && order.status !== 'cancelled' && order.totalAmount > 0 && (
-                                        <button
-                                            type="button"
-                                            onClick={() => setPaymentTargetOrder(order)}
-                                            style={{ border: 'none', background: '#dbeafe', color: '#1d4ed8', padding: '10px 16px', borderRadius: '12px', fontWeight: 800, cursor: 'pointer', marginRight: '8px' }}
-                                        >
-                                            💳 결제
-                                        </button>
-                                    )}
                                     <button
                                         className="action-btn delete order-delete-btn"
                                         onClick={() => deleteOrder(order.id)}
@@ -575,20 +466,6 @@ const OrderManagement = () => {
                     </div>
                 )}
             </div>
-            {showEasyCheckSettings && (
-                <EasyCheckSettingsModal
-                    onClose={() => setShowEasyCheckSettings(false)}
-                    onSaved={(saved) => setEasyCheckSettings(saved)}
-                />
-            )}
-            {paymentTargetOrder && (
-                <EasyCheckPayModal
-                    order={paymentTargetOrder}
-                    settings={easyCheckSettings}
-                    onClose={() => setPaymentTargetOrder(null)}
-                    onPaid={handleOrderPaid}
-                />
-            )}
         </div>
     );
 };
