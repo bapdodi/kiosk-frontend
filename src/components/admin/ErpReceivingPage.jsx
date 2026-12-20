@@ -205,11 +205,8 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
     const suppliers = useMemo(() => {
         const codes = new Set(stockAll?.map(item => String(item.CODE)));
         const groups = new Map();
-        // 실제 매입 이력이 있는 품목은 수동 지정(purchased 없음)을 무시한다. 낡은 지정이 남아 두 곳에 보이는 것을 막는다.
-        const bought = new Set((purchases || []).filter(row => row.purchased != null).map(row => String(row.itemCode)));
         for (const row of purchases || []) {
             if (!codes.has(String(row.itemCode))) continue;
-            if (row.purchased == null && bought.has(String(row.itemCode))) continue;
             const code = String(row.vendorCode);
             if (!groups.has(code)) groups.set(code, { code, name: row.vendorName || code, items: new Map() });
             if (!groups.get(code).items.has(String(row.itemCode))) groups.get(code).items.set(String(row.itemCode), row);
@@ -235,22 +232,36 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
         return () => controller.abort();
     }, [tab, stockAll, supplierRev]);
 
-    const assignSupplier = async (vendorCode, vendorName) => {
-        const count = assign.codes.length;
-        if (!window.confirm(`선택한 ${count}개 품목을 「${vendorName || '지정 해제'}」에 ${vendorName ? '지정' : '해제'}합니다. 진행할까요?`)) return;
+    // 구매처를 누를 때마다 바로 넣거나 뺀다(여러 곳 가능). 수동 지정 행은 purchased 가 없는 행이다.
+    const toggleSupplier = async (vendor, on) => {
+        if (assign.busy) return;
+        setAssign(a => ({ ...a, busy: true }));
         try {
             const res = await fetch('/api/erp-receiving/admin/stock/suppliers/assign', {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ vendorCode, itemCodes: assign.codes }),
+                body: JSON.stringify({ vendorCode: Number(vendor.CODE), itemCodes: assign.codes, assigned: on }),
             });
             if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || '저장하지 못했습니다.');
-            setAssign(null);
-            setSupplierRev(n => n + 1);
+            const picked = new Set(assign.codes.map(String));
+            const isManual = row => row.purchased == null && String(row.vendorCode) === String(vendor.CODE) && picked.has(String(row.itemCode));
+            setPurchases(prev => {
+                const rows = Array.isArray(prev) ? prev : [];
+                if (!on) return rows.filter(row => !isManual(row));
+                const have = new Set(rows.filter(isManual).map(row => String(row.itemCode)));
+                return [...rows, ...assign.codes.filter(c => !have.has(String(c)))
+                    .map(c => ({ vendorCode: Number(vendor.CODE), vendorName: vendor.NAME, itemCode: c, price: null, purchased: null }))];
+            });
+            setAssign(a => ({ ...a, busy: false, changed: true }));
         } catch (err) {
+            setAssign(a => ({ ...a, busy: false }));
             window.alert(err.message);
         }
     };
-
+    // 닫을 때 목록(구매처 미지정 등)과 서버 값을 한 번 맞춘다. 체크 선택은 이때 초기화된다.
+    const closeAssign = () => {
+        if (assign?.changed) setSupplierRev(n => n + 1);
+        setAssign(null);
+    };
 
     const [reorder, setReorder] = useState(null);        // null = 아직 조회 전
     const [reorderBusy, setReorderBusy] = useState(false);
@@ -1503,25 +1514,41 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
                         </div>
                         {assign && (() => {
                             const kw = assign.query.trim();
-                            const list = vendors.filter(v => !kw || matchesSearchText(v.NAME, kw) || String(v.CODE).includes(kw));
+                            const mine = new Map();   // 구매처 코드 → 선택한 품목 중 그 구매처로 수동 지정된 개수
+                            const picked = new Set(assign.codes.map(String));
+                            for (const row of Array.isArray(purchases) ? purchases : []) {
+                                if (row.purchased != null || !picked.has(String(row.itemCode))) continue;
+                                mine.set(String(row.vendorCode), (mine.get(String(row.vendorCode)) || 0) + 1);
+                            }
+                            const total = assign.codes.length;
+                            const count = v => mine.get(String(v.CODE)) || 0;
+                            const list = vendors.filter(v => !kw || matchesSearchText(v.NAME, kw) || String(v.CODE).includes(kw))
+                                .sort((a, b) => (count(b) > 0) - (count(a) > 0)); // 지정된 구매처를 맨 위로(안정 정렬이라 나머지는 이름순 유지)
                             return <div role="dialog" aria-modal="true" aria-label="구매처 지정" className="assign-backdrop"
                                 style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,.5)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-                                onClick={() => setAssign(null)}>
+                                onClick={closeAssign}>
                                 <div style={{ background: '#fff', borderRadius: 12, padding: 20, width: 'min(420px, 92vw)', maxHeight: '80vh', display: 'flex', flexDirection: 'column', gap: 10 }}
                                     onClick={e => e.stopPropagation()}>
-                                    <b>{assign.codes.length}개 품목의 구매처 지정</b>
+                                    <b>{total}개 품목의 구매처 지정</b>
+                                    <small style={{ color: '#64748b' }}>구매처를 누르면 지정, 다시 누르면 해제됩니다. 여러 곳을 지정할 수 있습니다.</small>
                                     <input className="admin-input-small" autoFocus placeholder="구매처 이름 또는 코드 검색" value={assign.query}
                                         onChange={e => setAssign({ ...assign, query: e.target.value })} />
                                     <div style={{ overflowY: 'auto', flex: 1, border: '1px solid #e2e8f0', borderRadius: 8 }}>
                                         {list.length === 0 && <p style={{ margin: 12, color: '#94a3b8' }}>일치하는 구매처가 없습니다.</p>}
-                                        {list.map(v => <button key={v.CODE} type="button" onClick={() => assignSupplier(Number(v.CODE), v.NAME)}
-                                            style={{ display: 'block', width: '100%', textAlign: 'left', padding: '10px 12px', border: 'none', borderBottom: '1px solid #f1f5f9', background: 'none', cursor: 'pointer' }}>
-                                            {v.NAME} <small style={{ color: '#94a3b8' }}>{v.CODE}</small>
-                                        </button>)}
+                                        {list.map(v => {
+                                            const n = count(v);
+                                            return <button key={v.CODE} type="button" aria-pressed={n === total} disabled={assign.busy}
+                                                onClick={() => toggleSupplier(v, n < total)}
+                                                style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%', textAlign: 'left', padding: '10px 12px', border: 'none',
+                                                    borderBottom: '1px solid #f1f5f9', cursor: 'pointer', fontWeight: n ? 700 : 400,
+                                                    background: n === total ? '#dcfce7' : n ? '#fef9c3' : 'none' }}>
+                                                <span>{v.NAME} <small style={{ color: '#94a3b8', fontWeight: 400 }}>{v.CODE}</small></span>
+                                                {n > 0 && <small style={{ color: n === total ? '#166534' : '#92400e' }}>{n === total ? '✓ 지정됨' : `일부 ${n}/${total}`}</small>}
+                                            </button>;
+                                        })}
                                     </div>
-                                    <div style={{ display: 'flex', gap: 8, justifyContent: 'space-between' }}>
-                                        <button type="button" className="action-btn" onClick={() => assignSupplier(null, '')}>지정 해제</button>
-                                        <button type="button" className="action-btn" onClick={() => setAssign(null)}>닫기</button>
+                                    <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                                        <button type="button" className="action-btn" onClick={closeAssign}>완료</button>
                                     </div>
                                 </div>
                             </div>;
