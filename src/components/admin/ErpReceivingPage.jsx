@@ -171,7 +171,7 @@ const emptyRow = () => ({
 const COLUMNS = ['itemName', 'ea', 'price', 'remark'];
 /** 발주는 단위를 직접 고칠 수 있어 품명 다음에 단위 칸이 끼어든다. */
 const ORDER_COLUMNS = ['itemName', 'danwi', 'ea', 'price', 'remark'];
-const NO_SUPPLIER = '__none'; // 구매처 목록의 "매입 이력 없음" 가상 항목
+const NO_SUPPLIER = '__none'; // 구매처 목록의 "구매처 없음" 가상 항목
 
 /**
  * 재고 입고 관리 페이지.
@@ -213,7 +213,7 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
         }
         return groups;
     }, [purchases, stockAll]);
-    // 매입 전표가 한 번도 없는 품목은 어느 구매처에도 안 묶여서 따로 모아 보여 준다.
+    // 매입 전표도 지정도 없거나 구매처에서 뺀 품목은 어느 구매처에도 안 묶여서 따로 모아 보여 준다.
     const unassigned = useMemo(() => {
         const bound = new Set([...suppliers.values()].flatMap(v => [...v.items.keys()]));
         return (stockAll || []).filter(item => !bound.has(String(item.CODE)));
@@ -243,10 +243,11 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
             });
             if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || '저장하지 못했습니다.');
             const picked = new Set(assign.codes.map(String));
-            const isManual = row => row.purchased == null && String(row.vendorCode) === String(vendor.CODE) && picked.has(String(row.itemCode));
+            const isLinked = row => String(row.vendorCode) === String(vendor.CODE) && picked.has(String(row.itemCode));
+            const isManual = row => row.purchased == null && isLinked(row);
             setPurchases(prev => {
                 const rows = Array.isArray(prev) ? prev : [];
-                if (!on) return rows.filter(row => !isManual(row));
+                if (!on) return rows.filter(row => !isLinked(row)); // 매입 이력으로 연결된 것도 서버가 뺀 기록을 남긴다
                 const have = new Set(rows.filter(isManual).map(row => String(row.itemCode)));
                 return [...rows, ...assign.codes.filter(c => !have.has(String(c)))
                     .map(c => ({ vendorCode: Number(vendor.CODE), vendorName: vendor.NAME, itemCode: c, price: null, purchased: null }))];
@@ -1460,7 +1461,7 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
                                         <thead><tr><th>구매처</th><th>품목 수</th></tr></thead>
                                         <tbody>
                                             {[{ code: '', name: '전체 품목', items: { size: stockAll?.length ?? 0 } },
-                                                ...(purchases && !supplierQuery.trim() ? [{ code: NO_SUPPLIER, name: '매입 이력 없음', items: { size: unassigned.length } }] : []),
+                                                ...(purchases && !supplierQuery.trim() ? [{ code: NO_SUPPLIER, name: '구매처 없음', items: { size: unassigned.length } }] : []),
                                                 ...choices].map(v =>
                                                 <tr key={v.code} className={supplierCode === v.code ? 'active' : ''}
                                                     onClick={() => { setSupplierCode(v.code); if (!v.code) setSupplierQuery(''); }}>
@@ -1507,7 +1508,7 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
                                 </p>
                             ) : (
                                 <StockSheet key={JSON.stringify([supplierCode,q,stockLowOnly,supplierRev])} items={filtered} supplier={supplier}
-                                    title={supplierCode === NO_SUPPLIER ? '매입 이력 없음' : undefined}
+                                    title={supplierCode === NO_SUPPLIER ? '구매처 없음' : undefined}
                                     onAssign={codes => setAssign({ codes, query: '' })} />
                             )}
                             </div>
@@ -1515,7 +1516,7 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
                         {assign && (() => {
                             const kw = assign.query.trim();
                             const linked = new Map(); // 구매처 코드 → 선택한 품목 중 연결된 것(매입 이력 + 수동 지정)
-                            const manual = new Set(); // 그중 수동 지정이 있어 여기서 해제할 수 있는 구매처
+                            const manual = new Set(); // 그중 수동 지정이 있는 구매처(매입 이력만 있는 곳과 표시를 구분)
                             const picked = new Set(assign.codes.map(String));
                             for (const row of Array.isArray(purchases) ? purchases : []) {
                                 if (!picked.has(String(row.itemCode))) continue;
@@ -1536,7 +1537,7 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
                                 <div style={{ background: '#fff', borderRadius: 12, padding: 20, width: 'min(420px, 92vw)', maxHeight: '80vh', display: 'flex', flexDirection: 'column', gap: 10 }}
                                     onClick={e => e.stopPropagation()}>
                                     <b>{total}개 품목의 구매처 지정</b>
-                                    <small style={{ color: '#64748b' }}>구매처를 누르면 지정, 다시 누르면 해제됩니다. 여러 곳을 지정할 수 있습니다. 매입 이력으로 연결된 곳은 해제할 수 없습니다.</small>
+                                    <small style={{ color: '#64748b' }}>구매처를 누르면 지정, 다시 누르면 해제됩니다. 여러 곳을 지정할 수 있습니다.</small>
                                     <input className="admin-input-small" autoFocus placeholder="구매처 이름 또는 코드 검색" value={assign.query}
                                         onChange={e => setAssign({ ...assign, query: e.target.value })} />
                                     <div style={{ overflowY: 'auto', flex: 1, border: '1px solid #e2e8f0', borderRadius: 8 }}>
@@ -1544,10 +1545,10 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
                                         {list.map(v => {
                                             const n = count(v);
                                             const auto = n > 0 && !manual.has(String(v.CODE)); // 매입 전표로만 연결됨
-                                            return <button key={v.CODE} type="button" aria-pressed={n === total} disabled={assign.busy || (auto && n === total)}
+                                            return <button key={v.CODE} type="button" aria-pressed={n === total} disabled={assign.busy}
                                                 onClick={() => toggleSupplier(v, n < total)}
                                                 style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%', textAlign: 'left', padding: '10px 12px', border: 'none',
-                                                    borderBottom: '1px solid #f1f5f9', cursor: auto && n === total ? 'default' : 'pointer', color: '#0f172a', fontWeight: n ? 700 : 400,
+                                                    borderBottom: '1px solid #f1f5f9', cursor: 'pointer', color: '#0f172a', fontWeight: n ? 700 : 400,
                                                     background: n === total ? '#dcfce7' : n ? '#fef9c3' : 'none' }}>
                                                 <span>{v.NAME} <small style={{ color: '#94a3b8', fontWeight: 400 }}>{v.CODE}</small></span>
                                                 {n > 0 && <small style={{ color: n === total ? '#166534' : '#92400e' }}>{n === total ? (auto ? '✓ 매입 이력' : '✓ 지정됨') : `일부 ${n}/${total}`}</small>}
