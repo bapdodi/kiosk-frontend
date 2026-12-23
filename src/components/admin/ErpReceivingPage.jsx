@@ -1,7 +1,7 @@
 import { searchStock } from '../../utils/stockSearch';
 import StockSheet from './StockSheet';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { describeError, describeResponseError } from '../../utils/apiError';
 import { matchesCustomerSearch, matchesSearchText } from '../../utils/search';
 import AdminSearchClearButton from './AdminSearchClearButton';
@@ -47,11 +47,17 @@ const longDate = (erpDate) => {
     return `20${m[1]}.${m[2]}.${m[3]}(${'일월화수목금토'[d.getDay()]})`;
 };
 
+/** 발주서에서 빼고 인쇄할 수 있는 항목. 품명은 늘 찍는다. 단가·금액은 매입처에 보낼 때 보통 빼므로 처음엔 꺼 둔다. */
+const ORDER_SHEET_PARTS = {
+    no: 'No.', gyu: '규격', danwi: '적요(단위)', ea: '수량', price: '단가', gum: '금액', vat: '부가세', date: '날짜', sum: '합계금액',
+};
+const ORDER_SHEET_HIDDEN = ['price', 'gum', 'vat', 'sum'];
+
 const ORDER_SHEET_ROWS = 30;   // 경영박사 발주서처럼 빈 줄까지 30줄을 고정으로 그린다
 
 /**
  * 발주서 인쇄. 경영박사 발주서 양식을 따른다: 제목, 문서번호, 수신처 귀하, 발주자 정보 박스,
- * 합계금액, 30줄 표, "이하여백". 새 창을 열고 단가/금액 표시 여부를 창 위쪽에서 고른 뒤 인쇄한다.
+ * 합계금액, 30줄 표, "이하여백". 새 창을 열고 인쇄할 항목을 창 위쪽에서 고른 뒤 인쇄한다(고른 것은 다음에도 유지).
  * doc: { vendorName, date(yy.MM.dd), voucherNo?, memo?, lines: [{ itemName, gyu, danwi, ea, price, remark }] }
  * danwi 는 경영박사 양식의 "적요" 칸에 들어간다(발주 줄의 BIGO 가 단위다).
  */
@@ -71,21 +77,20 @@ const printOrderSheet = (doc) => {
     for (let i = 0; i < rowCount; i++) {
         const l = lines[i];
         if (l) {
-            body.push(`<tr><td class="c">${i + 1}</td><td>${escapeHtml(l.itemName)}</td><td>${escapeHtml(l.gyu)}</td>
-                <td class="c">${escapeHtml(l.danwi)}</td><td class="r">${won(l.ea)}</td>
-                <td class="r price">${won(l.price)}</td><td class="r amount">${won(l.gum)}</td>
-                <td class="r amount">${won(l.vat)}</td><td class="c">${shortDate}</td></tr>`);
-        } else if (i === lines.length) {
-            body.push('<tr><td class="c">&nbsp;</td><td class="c">=====이하여백=====</td><td></td><td></td><td></td><td class="price"></td><td class="amount"></td><td class="amount"></td><td></td></tr>');
+            body.push(`<tr><td class="c no">${i + 1}</td><td>${escapeHtml(l.itemName)}</td><td class="gyu">${escapeHtml(l.gyu)}</td>
+                <td class="c danwi">${escapeHtml(l.danwi)}</td><td class="r ea">${won(l.ea)}</td>
+                <td class="r price">${won(l.price)}</td><td class="r gum">${won(l.gum)}</td>
+                <td class="r vat">${won(l.vat)}</td><td class="c date">${shortDate}</td></tr>`);
         } else {
-            body.push('<tr><td class="c">&nbsp;</td><td></td><td></td><td></td><td></td><td class="price"></td><td class="amount"></td><td class="amount"></td><td></td></tr>');
+            body.push(`<tr><td class="no">&nbsp;</td><td class="c">${i === lines.length ? '=====이하여백=====' : '&nbsp;'}</td>${
+                ['gyu', 'danwi', 'ea', 'price', 'gum', 'vat', 'date'].map(k => `<td class="${k}"></td>`).join('')}</tr>`);
         }
     }
     const html = `<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>발주서 - ${escapeHtml(doc.vendorName)}</title>
 <style>
   @page { size: A4; margin: 10mm 12mm; }
   body { font-family: 'Malgun Gothic', 'Noto Sans KR', sans-serif; color: #111; font-size: 10pt; margin: 0; }
-  .toolbar { display: flex; gap: 18px; align-items: center; padding: 10px 14px; background: #f1f5f9; border-bottom: 1px solid #cbd5e1; font-size: 11pt; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; padding: 10px 14px; background: #f1f5f9; border-bottom: 1px solid #cbd5e1; font-size: 11pt; }
   .toolbar button { margin-left: auto; padding: 6px 18px; font-size: 11pt; cursor: pointer; }
   h1 { text-align: center; letter-spacing: 14px; margin: 6px 0 2px; font-size: 22pt; }
   .docno { text-align: right; font-size: 9pt; margin-bottom: 4px; }
@@ -102,12 +107,12 @@ const printOrderSheet = (doc) => {
   .main th { background: #eee; }
   .c { text-align: center; } .r { text-align: right; }
   .memo { margin-top: 6px; font-size: 9.5pt; }
-  body.no-price td.price, body.no-amount td.amount, body.no-amount .sumamount { visibility: hidden; }
+${Object.keys(ORDER_SHEET_PARTS).map(k => `  body.no-${k} .${k} { display: none; }`).join('\n')}
   @media print { .toolbar { display: none; } }
 </style></head><body>
 <div class="toolbar">
-  <label><input type="checkbox" id="optPrice"> 단가 표시</label>
-  <label><input type="checkbox" id="optAmount"> 금액 표시 (금액·부가세·합계금액)</label>
+  <b>인쇄할 항목</b>
+  ${Object.entries(ORDER_SHEET_PARTS).map(([k, label]) => `<label><input type="checkbox" value="${k}"> ${label}</label>`).join('')}
   <button type="button" onclick="window.print()">인쇄</button>
 </div>
 <h1>발 주 서</h1>
@@ -116,7 +121,7 @@ const printOrderSheet = (doc) => {
   <div class="left">
     <div class="to">${escapeHtml(doc.vendorName)} 귀하</div>
     <div>
-      <div class="sumline"><span>합계금액</span><span class="sumamount">${won(total + lines.reduce((s, l) => s + Number(l.vat || 0), 0))} 원</span></div>
+      <div class="sumline sum"><span>합계금액</span><span>${won(total + lines.reduce((s, l) => s + Number(l.vat || 0), 0))} 원</span></div>
       <div style="margin-top:4px">아래와 같이 발주 합니다.</div>
     </div>
   </div>
@@ -129,18 +134,23 @@ const printOrderSheet = (doc) => {
   </table></div>
 </div>
 <table class="main"><thead><tr>
-  <th style="width:9mm">No.</th><th>품 명</th><th style="width:34mm">규 격</th><th style="width:14mm">적요</th>
-  <th style="width:14mm">수량</th><th class="price" style="width:18mm">단가</th><th class="amount" style="width:22mm">금액</th>
-  <th class="amount" style="width:17mm">부가세</th><th style="width:22mm">날짜</th></tr></thead>
+  <th class="no" style="width:9mm">No.</th><th>품 명</th><th class="gyu" style="width:34mm">규 격</th><th class="danwi" style="width:14mm">적요</th>
+  <th class="ea" style="width:14mm">수량</th><th class="price" style="width:18mm">단가</th><th class="gum" style="width:22mm">금액</th>
+  <th class="vat" style="width:17mm">부가세</th><th class="date" style="width:22mm">날짜</th></tr></thead>
 <tbody>${body.join('')}</tbody></table>
 ${doc.memo ? `<div class="memo">메모: ${escapeHtml(doc.memo)}</div>` : ''}
 <script>
-  const sync = () => {
-    document.body.classList.toggle('no-price', !document.getElementById('optPrice').checked);
-    document.body.classList.toggle('no-amount', !document.getElementById('optAmount').checked);
-  };
-  document.getElementById('optPrice').onchange = sync;
-  document.getElementById('optAmount').onchange = sync;
+  let hidden = ${JSON.stringify(ORDER_SHEET_HIDDEN)};
+  try { hidden = JSON.parse(localStorage.getItem('orderSheetHidden')) || hidden; } catch { /* 저장값이 없거나 막혀 있으면 기본값 */ }
+  const boxes = [...document.querySelectorAll('.toolbar input')];
+  const sync = () => boxes.forEach(b => document.body.classList.toggle('no-' + b.value, !b.checked));
+  boxes.forEach(b => {
+    b.checked = !hidden.includes(b.value);
+    b.onchange = () => {
+      sync();
+      try { localStorage.setItem('orderSheetHidden', JSON.stringify(boxes.filter(x => !x.checked).map(x => x.value))); } catch { /* 이번 인쇄에는 그대로 적용된다 */ }
+    };
+  });
   sync();
 </script>
 </body></html>`;
@@ -185,6 +195,7 @@ const NO_SUPPLIER = '__none'; // 구매처 목록의 "구매처 없음" 가상 �
  */
 const ErpReceivingPage = ({ mode = 'receive' }) => {
     const location = useLocation();
+    const navigate = useNavigate();
     // 같은 화면을 입고(KIND=4)와 발주(KIND=13)가 나눠 쓴다. 메뉴가 따로라 상태도 따로다.
     const isOrder = mode === 'order';
     const kind = isOrder ? 13 : 4;
@@ -352,7 +363,20 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
         setTab('entry');
     };
 
-    /** AI 도우미가 전달한 입고/발주 초안을 격자에 자동 입력한다. */
+    /** 재고 조회에서 체크한 품목을 발주 화면으로 넘긴다. 구매처는 왼쪽에서 고른 곳, 없으면 고른 품목이 모두 속한 곳이 하나일 때만 채운다. */
+    const orderFromStock = (items, supplier) => {
+        const shared = [...suppliers.values()].filter(v => items.every(item => v.items.has(String(item.CODE))));
+        const vendor = supplier ?? (shared.length === 1 ? shared[0] : null);
+        navigate('/admin/erp-order', { state: { aiDraft: {
+            fromStock: true, vendorCode: vendor?.code, vendorName: vendor?.name,
+            lines: items.map(item => ({
+                itemCode: item.CODE, itemName: item.ITEM, gyu: item.GYU, danwi: item.DANWI, jego: item.JEGO,
+                price: vendor?.items.get(String(item.CODE))?.price ?? (Number(item.INPR) || null),
+            })),
+        } } });
+    };
+
+    /** AI 도우미나 재고 조회가 전달한 입고/발주 초안을 격자에 자동 입력한다. */
     const applyAiDraftData = useCallback((draft) => {
         if (!draft) return;
         setPreview(null);
@@ -388,8 +412,14 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
         setAiNotice({
             vendorName: draft.vendorName || (draft.vendorCode ? `거래처 #${draft.vendorCode}` : ''),
             count: lines.length,
+            fromStock: draft.fromStock,
         });
     }, []);
+
+    // 가져온 줄이 그려진 뒤 첫 수량 칸에 커서를 둔다.
+    useEffect(() => {
+        if (aiNotice?.fromStock) cellRefs.current['0-ea']?.focus();
+    }, [aiNotice]);
 
     useEffect(() => {
         if (location.state?.aiDraft) {
@@ -480,6 +510,32 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
 
     /** 지금 입력한 글자에 대한 결과가 준비됐는가. 아니면 Enter 로 아무것도 고르지 않는다. */
     const resultsReady = results.keyword === keyword && results.items.length > 0;
+
+    // 후보 목록은 표의 스크롤 칸에 잘리지 않게 화면 기준(fixed)으로 띄우고, 아래가 좁으면 위로 편다.
+    useLayoutEffect(() => {
+        const place = () => {
+            const list = resultListRef.current;
+            const cell = cellRefs.current[`${searchRow}-itemName`];
+            if (!list || !cell) return;
+            const rect = cell.getBoundingClientRect();
+            const below = window.innerHeight - rect.bottom - 8;
+            const above = rect.top - 8 - (document.querySelector('.admin-mobile-bar')?.offsetHeight ?? 0);   // 폰은 상단 바가 고정돼 있다
+            const up = below < 260 && above > below;
+            Object.assign(list.style, {
+                left: `${Math.max(8, Math.min(rect.left, window.innerWidth - list.offsetWidth - 8))}px`,
+                top: up ? 'auto' : `${rect.bottom}px`,
+                bottom: up ? `${window.innerHeight - rect.top}px` : 'auto',
+                maxHeight: `${Math.min(520, up ? above : below)}px`,
+            });
+        };
+        place();
+        window.addEventListener('scroll', place, true);
+        window.addEventListener('resize', place);
+        return () => {
+            window.removeEventListener('scroll', place, true);
+            window.removeEventListener('resize', place);
+        };
+    }, [searchRow, results]);
 
     // 고정 헤더 아래의 실제 가시 영역을 기준으로 선택 줄을 따라간다.
     // scrollIntoView(nearest)는 sticky 헤더에 가린 첫 행도 "보인다"고 판단해 위쪽 한 줄을 잘랐다.
@@ -769,6 +825,8 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
 
     // 입고(매입)는 반품을 음수 수량으로 넣는다. 발주는 양수만.
     const filled = rows.filter(r => r.itemCode && (isOrder ? Number(r.ea) > 0 : (Number(r.ea) || 0) !== 0));
+    // 재고 조회에서 가져온 줄은 수량이 비어 있다. 말없이 빠지면 주문이 누락되므로 화면과 저장 확인창에서 알린다.
+    const noQty = isOrder ? rows.filter(r => r.itemCode && !(Number(r.ea) > 0)).length : 0;
     const total = useMemo(
         () => filled.reduce((sum, r) => sum + (Number(r.price) || 0) * (Number(r.ea) || 0), 0),
         [filled]
@@ -819,7 +877,7 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
     };
 
     const save = async () => {
-        if (!window.confirm(`품목 ${filled.length}건, 합계 ${won(total)}원을 ERP 에 ${noun} ${isOrder ? '전표로 기록' : '처리'}합니다. 진행할까요?`)) return;
+        if (!window.confirm(`품목 ${filled.length}건, 합계 ${won(total)}원을 ERP 에 ${noun} ${isOrder ? '전표로 기록' : '처리'}합니다.${noQty ? `\n수량이 비어 있는 ${noQty}줄은 빠집니다.` : ''} 진행할까요?`)) return;
         setBusy('saving'); setError('');
         try {
             const snapshot = { vendorName: vendorText, memo, lines: filled.map(r => ({ ...r })) };
@@ -894,9 +952,9 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
         width: '100%', border: 'none', outline: 'none', background: 'transparent',
         padding: '10px 12px', fontSize: '1.02rem', fontFamily: 'inherit',
     };
-    const gridCell = { borderRight: '1px solid #e2e8f0', borderBottom: '1px solid #e2e8f0', padding: 0 };
+    const gridCell = { borderRight: '1px solid #d5dfe8', borderBottom: '1px solid #d5dfe8', padding: 0 };
     const gridHead = {
-        background: '#f1f5f9', borderRight: '1px solid #cbd5e1', borderBottom: '1px solid #cbd5e1',
+        background: '#e7eef5', borderRight: '1px solid #d5dfe8', borderBottom: '1px solid #d5dfe8',
         padding: '11px 8px', fontSize: '0.9rem', fontWeight: 700, color: '#334155', textAlign: 'center',
         textTransform: 'none', letterSpacing: 0,
     };
@@ -904,7 +962,7 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
     return (
         <div className="erp-workspace">
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginBottom: '14px' }}>
-                <h2 style={{ margin: 0, fontSize: '1.4rem' }}>{isOrder ? '발주 관리' : '재고 입고 관리'}</h2>
+                <h2 className="page-title">{isOrder ? '발주 관리' : '재고 입고 관리'}</h2>
                 {status && (writeEnabled
                     ? <span style={{ background: '#dcfce7', color: '#166534', padding: '4px 10px', borderRadius: '999px', fontSize: '0.78rem', fontWeight: 700 }}>ERP 기록 가능</span>
                     : <span style={{ background: '#fef3c7', color: '#92400e', padding: '4px 10px', borderRadius: '999px', fontSize: '0.78rem', fontWeight: 700 }}>읽기 전용</span>
@@ -912,7 +970,7 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
             </div>
 
             {/* ── 탭 ── */}
-            <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap', borderBottom: '2px solid #e2e8f0', marginBottom: '18px' }}>
+            <div className="page-tabs" role="group" aria-label={`${noun} 화면`}>
                 {[
                     { key: 'entry', label: `${noun} 입력` },
                     { key: 'history', label: `이전 기록${history.length ? ` (${history.length})` : ''}` },
@@ -922,13 +980,8 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
                 ].map(t => (
                     <button
                         key={t.key}
+                        aria-pressed={tab === t.key}
                         onClick={() => setTab(t.key)}
-                        style={{
-                            padding: '12px clamp(6px, 1vw, 18px)', border: 'none', cursor: 'pointer', fontSize: '0.95rem',
-                            fontWeight: 700, background: 'transparent', marginBottom: '-2px',
-                            color: tab === t.key ? 'var(--admin-primary)' : '#94a3b8',
-                            borderBottom: `2px solid ${tab === t.key ? 'var(--admin-primary)' : 'transparent'}`,
-                        }}
                     >
                         {t.label}
                     </button>
@@ -988,13 +1041,15 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
                             boxShadow: '0 1px 3px rgba(37, 99, 235, 0.08)',
                         }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                                <span style={{ fontSize: '1.4rem' }}>🤖</span>
+                                {!aiNotice.fromStock && <span style={{ fontSize: '1.4rem' }}>🤖</span>}
                                 <div>
-                                    <strong style={{ fontSize: '0.92rem' }}>AI 도우미 초안 자동 입력:</strong>{' '}
+                                    <strong style={{ fontSize: '0.92rem' }}>{aiNotice.fromStock ? '재고 조회에서 가져옴:' : 'AI 도우미 초안 자동 입력:'}</strong>{' '}
                                     {aiNotice.vendorName ? `[${aiNotice.vendorName}] ` : ''}
                                     <strong>{aiNotice.count}개</strong> 품목이 아래 격자에 자동으로 채워졌습니다.
                                     <div style={{ fontSize: '0.78rem', color: '#2563eb', marginTop: '2px' }}>
-                                        수량이나 단가를 필요에 따라 수정한 뒤, 아래 <strong>[미리보기 및 저장]</strong> 버튼을 눌러 ERP 전표로 확정하세요.
+                                        {aiNotice.fromStock
+                                            ? '수량을 넣고 ↓ 를 누르면 다음 줄 수량으로 넘어갑니다.'
+                                            : <>수량이나 단가를 필요에 따라 수정한 뒤, 아래 <strong>[미리보기 및 저장]</strong> 버튼을 눌러 ERP 전표로 확정하세요.</>}
                                     </div>
                                 </div>
                             </div>
@@ -1087,8 +1142,8 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
                                             style={{
                                                 padding: '11px 16px', cursor: 'pointer', fontSize: '1.05rem',
                                                 fontWeight: i === vendorIndex ? 700 : 500,
-                                                background: i === vendorIndex ? '#dbeafe' : 'transparent',
-                                                borderLeft: `4px solid ${i === vendorIndex ? '#2563eb' : 'transparent'}`,
+                                                background: i === vendorIndex ? '#d6f4e9' : 'transparent',
+                                                borderLeft: `4px solid ${i === vendorIndex ? '#087960' : 'transparent'}`,
                                             }}>
                                             {v.NAME} <span style={{ color: '#94a3b8', fontSize: '0.88rem' }}>{v.CODE}</span>
                                         </li>
@@ -1200,11 +1255,11 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
                                                     </div>
                                                 )}
                                                 {showList && (
-                                                    <div ref={resultListRef} style={{
-                                                        position: 'absolute', zIndex: 30, left: 0, top: '100%', width: 'min(1080px, 82vw)',
+                                                    <div ref={resultListRef} onMouseDown={e => e.preventDefault()} style={{
+                                                        position: 'fixed', zIndex: 30, width: 'min(1080px, 82vw)',
                                                         margin: 0, background: '#fff',
                                                         border: '1px solid #94a3b8', borderRadius: '10px',
-                                                        boxShadow: '0 16px 32px -8px rgba(0,0,0,.28)', maxHeight: 'min(52vh, 520px)', overflowY: 'auto',
+                                                        boxShadow: '0 16px 32px -8px rgba(0,0,0,.28)', overflowY: 'auto',
                                                     }}>
                                                         <table className="erp-sheet item-options" style={{ tableLayout: 'fixed' }}>
                                                             <colgroup>
@@ -1214,7 +1269,7 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
                                                             </colgroup>
                                                             <thead style={{ position: 'sticky', top: 0, zIndex: 1 }}><tr>
                                                                 {['코드', '품명', '규격', '재고', '입고가', '출고A가', '출고B가'].map(label => (
-                                                                    <th key={label} style={{ padding: '11px 12px', background: '#334155', color: '#fff', borderRight: '1px solid #64748b', fontSize: '0.98rem', textAlign: label === '품명' || label === '규격' ? 'left' : 'right', whiteSpace: 'nowrap' }}>{label}</th>
+                                                                    <th key={label} style={{ padding: '11px 12px', background: '#e7eef5', color: '#354c63', fontSize: '0.9rem', textAlign: label === '품명' || label === '규격' ? 'left' : 'right', whiteSpace: 'nowrap' }}>{label}</th>
                                                                 ))}
                                                             </tr></thead>
                                                             <tbody>{results.items.map((item, i) => (
@@ -1224,9 +1279,9 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
                                                                 onMouseEnter={() => setResultIndex(i)}
                                                                 style={{
                                                                     cursor: 'pointer', fontSize: '1.05rem', lineHeight: 1.35,
-                                                                    background: i === resultIndex ? '#bfdbfe' : (i % 2 ? '#f8fafc' : '#fff'),
+                                                                    background: i === resultIndex ? '#d6f4e9' : (i % 2 ? '#f8fafc' : '#fff'),
                                                                     fontWeight: i === resultIndex ? 700 : 500,
-                                                                    outline: i === resultIndex ? '2px solid #2563eb' : 'none', outlineOffset: '-2px',
+                                                                    outline: i === resultIndex ? '2px solid #087960' : 'none', outlineOffset: '-2px',
                                                                 }}>
                                                                 <td style={{ padding: '12px', borderBottom: '1px solid #e2e8f0', textAlign: 'right', color: '#64748b' }}>{item.CODE}</td>
                                                                 <td style={{ padding: '12px', borderBottom: '1px solid #e2e8f0', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: '#0f172a' }}>{String(item.ITEM || '').trim()}</td>
@@ -1382,6 +1437,7 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
                         이어서 <strong>수량 → 단가 → 적요</strong> 순으로 <strong>Enter</strong> 를 누르면 다음 줄로 넘어갑니다.
                         줄 삭제는 줄 끝의 <strong>✕</strong> 또는 <strong>Ctrl+Delete</strong> 입니다.
                         {vendorCode == null && <><br /><span style={{ color: '#dc2626' }}>상호(매입처)를 먼저 선택해야 저장할 수 있습니다.</span></>}
+                        {noQty > 0 && <><br /><span style={{ color: '#dc2626' }}>수량이 비어 있는 {noQty}줄은 발주와 인쇄에서 빠집니다.</span></>}
                         {missingPrice && <><br /><span style={{ color: '#dc2626' }}>단가가 비어 있는 줄이 있습니다.</span></>}
                         {!isOrder && !preview && canSubmit && <><br />저장하기 전에 <strong>미리보기</strong>로 ERP 에 들어갈 내용을 먼저 확인해 주세요.</>}
                         {isOrder && canSubmit && <><br /><strong>인쇄</strong>는 ERP 에 저장하지 않고 발주서만 뽑습니다. 저장한 뒤에는 「발주서 인쇄」로 전표번호가 찍힌 발주서를 다시 뽑을 수 있습니다.</>}
@@ -1509,7 +1565,8 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
                             ) : (
                                 <StockSheet key={JSON.stringify([supplierCode,q,stockLowOnly,supplierRev])} items={filtered} supplier={supplier}
                                     title={supplierCode === NO_SUPPLIER ? '구매처 없음' : undefined}
-                                    onAssign={codes => setAssign({ codes, query: '' })} />
+                                    onAssign={codes => setAssign({ codes, query: '' })}
+                                    onOrder={items => orderFromStock(items, supplier)} />
                             )}
                             </div>
                         </div>

@@ -148,7 +148,7 @@ const CategoryEditor = ({
             <div style={{ display: 'flex', gap: '8px', marginTop: '2px' }}>
                 <button
                     type="button"
-                    style={{ ...miniBtn, background: '#1e293b', color: '#fff', padding: compact ? '4px 10px' : '8px 14px' }}
+                    style={{ ...miniBtn, background: 'var(--admin-primary)', color: '#fff', padding: compact ? '4px 10px' : '8px 14px' }}
                     onClick={addRow}
                     disabled={mainCategories.length === 0}
                 >

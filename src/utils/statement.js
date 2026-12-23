@@ -51,7 +51,12 @@ const MIN_ROWS = 12;
 // 단가(chargedPrice)는 ERP 의 거래처 DANGA 단가 = 부가세 별도 공급가액이다.
 // ERP(ErpSyncService) 는 라인별로 GUM = 단가×수량, VAT = GUM/10 을 적재하므로
 // 명세서도 라인 단위 절사로 동일하게 계산해 ERP 청구액과 어긋나지 않게 한다.
+// ERP 매출 전표는 행(rows)과 부가세(vatAmount)를 장부 그대로 넘기므로 다시 계산하지 않는다.
 const computeStatementAmounts = (order, rows) => {
+    if (order.rows) {
+        const supplyAmount = rows.reduce((sum, r) => sum + r.amount, 0);
+        return { showVat: order.vatAmount !== 0, supplyAmount, vatAmount: order.vatAmount, total: supplyAmount + order.vatAmount };
+    }
     const items = order.items || [];
     const showVat = !isVatExempt(order);
     const supplyAmount = rows.reduce((sum, r) => sum + r.amount, 0);
@@ -66,7 +71,7 @@ const computeStatementAmounts = (order, rows) => {
 
 export const buildStatementHtml = (order) => {
     const items = order.items || [];
-    const rows = buildStatementRows(items);
+    const rows = order.rows || buildStatementRows(items);
     const { showVat, supplyAmount, vatAmount, total } = computeStatementAmounts(order, rows);
 
     const bodyRows = rows.map((r) => `
@@ -181,9 +186,9 @@ export const buildStatementHtml = (order) => {
 /**
  * 숨김 iframe 으로 인쇄한다. (팝업 차단 영향 없음)
  */
-export const printStatement = (order) => {
-    const html = buildStatementHtml(order);
+export const printStatement = (order) => printHtml(buildStatementHtml(order));
 
+export const printHtml = (html) => {
     const iframe = document.createElement('iframe');
     iframe.style.position = 'fixed';
     iframe.style.right = '0';
@@ -223,7 +228,7 @@ export const printStatement = (order) => {
  * 거래명세서를 엑셀(.xlsx) 파일로 내려받는다.
  */
 export const exportStatementXlsx = (order) => {
-    const rows = buildStatementRows(order.items || []);
+    const rows = order.rows || buildStatementRows(order.items || []);
     const { showVat, supplyAmount, vatAmount, total } = computeStatementAmounts(order, rows);
 
     const aoa = [
@@ -245,4 +250,21 @@ export const exportStatementXlsx = (order) => {
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, '거래명세서');
     XLSX.writeFile(wb, `거래명세서_${order.customerName}_${order.id}.xlsx`);
+};
+
+/** 표 하나를 A4 로 인쇄한다. 숫자는 오른쪽 정렬. */
+export const printTable = (title, subtitle, header, rows) => printHtml(`<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8" />
+<title>${escapeHtml(title)}</title><style>@page{size:A4;margin:12mm}body{font:11px "Malgun Gothic",sans-serif;color:#000}h1{font-size:18px;margin:0 0 4px}
+p{margin:0 0 10px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #777;padding:4px 6px}th{background:#eee}
+thead{display:table-header-group}tr{break-inside:avoid}.n{text-align:right;white-space:nowrap}</style></head>
+<body><h1>${escapeHtml(title)}</h1><p>${escapeHtml(SUPPLIER_NAME)} · ${escapeHtml(subtitle)}</p><table><thead><tr>${header.map((h) => `<th>${escapeHtml(h)}</th>`).join('')}</tr></thead>
+<tbody>${rows.map((row) => `<tr>${row.map((v) => typeof v === 'number' ? `<td class="n">${won(v)}</td>` : `<td>${escapeHtml(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></body></html>`);
+
+/** 표 하나를 엑셀 파일로 내려받는다. */
+export const exportTableXlsx = (fileName, header, rows) => {
+    const wb = XLSX.utils.book_new();
+    const ws = XLSX.utils.aoa_to_sheet([header, ...rows]);
+    ws['!cols'] = header.map((h) => ({ wch: Math.max(12, h.length * 2) }));
+    XLSX.utils.book_append_sheet(wb, ws, 'Sheet1');
+    XLSX.writeFile(wb, `${fileName.replace(/[\\/:*?"<>|]/g, '_')}.xlsx`);
 };

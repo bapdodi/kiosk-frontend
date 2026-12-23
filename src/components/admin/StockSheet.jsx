@@ -3,11 +3,11 @@ import { useRef, useState } from 'react';
 const format = value => value == null ? '—' : value.toLocaleString('ko-KR');
 const compare = new Intl.Collator('ko', { numeric: true });
 
-export default function StockSheet({ items, supplier, title, onAssign }) {
+export default function StockSheet({ items, supplier, title, onAssign, onOrder }) {
   const [sort, setSort] = useState(null);
   const [limit, setLimit] = useState(200);
   const [notice, setNotice] = useState('');
-  const [checked, setChecked] = useState(() => new Set()); // 인쇄용으로 체크한 품목코드
+  const [checked, setChecked] = useState(() => new Set()); // 발주·인쇄·구매처 지정용으로 체크한 품목코드
   const table = useRef(null);
   const [selection, setSelection] = useState(null);
   const dragging = useRef(false);
@@ -94,6 +94,7 @@ th{background:#eee}thead{display:table-header-group}tr{break-inside:avoid}td.n{t
     <div className="sheet-tools">
       <b>{title || supplier?.name || '전체 품목'} · {format(items.length)}종</b>
       <small role="status">{notice || '열 제목으로 정렬 · 드래그 후 Ctrl+C'}</small>
+      {onOrder && <button className="primary" disabled={!checked.size} onClick={() => onOrder(rows.filter(item => checked.has(item.CODE)))}>발주 ({checked.size})</button>}
       <button disabled={!selection} onClick={() => copy(false)}>선택 복사</button>
       <button onClick={() => copy(true)}>전체 복사</button>
       <button disabled={!checked.size} onClick={() => print(true)}>선택 인쇄 ({checked.size})</button>
@@ -123,7 +124,7 @@ th{background:#eee}thead{display:table-header-group}tr{break-inside:avoid}td.n{t
           </th>;
         })}</tr></thead>
         <tbody>{visible.map((item,r) => <tr key={item.CODE}>
-          <td><input type="checkbox" aria-label={`${item.ITEM} 인쇄 선택`} checked={checked.has(item.CODE)}
+          <td><input type="checkbox" aria-label={`${item.ITEM} 선택`} checked={checked.has(item.CODE)}
             onChange={() => toggle(item.CODE)} /> {r+1}</td>
           {columns.map(([,field],c) => {
             const v = value(item,field);

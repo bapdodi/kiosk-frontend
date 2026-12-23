@@ -49,10 +49,10 @@ export default function VoiceLogPage() {
     };
 
     return (
-        <div style={{ padding: '24px', maxWidth: '1200px', margin: '0 auto', fontFamily: 'sans-serif' }}>
+        <div>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
                 <div>
-                    <h2 style={{ margin: 0, fontSize: '1.5rem', fontWeight: 800 }}>📞 AI 통화 주문 기록</h2>
+                    <h2 className="page-title">AI 통화 주문 기록</h2>
                     <p style={{ margin: '6px 0 0', color: '#666', fontSize: '0.9rem' }}>
                         손님이 키오스크에서 진행한 실시간 AI 음성 주문 통화 기록과 인식 내역입니다.
                     </p>
@@ -61,12 +61,9 @@ export default function VoiceLogPage() {
                     type="button"
                     onClick={fetchLogs}
                     disabled={loading}
-                    style={{
-                        padding: '10px 16px', background: '#1a73e8', color: 'white', border: 'none',
-                        borderRadius: '8px', cursor: loading ? 'not-allowed' : 'pointer', fontWeight: 600,
-                    }}
+                    className="action-btn"
                 >
-                    {loading ? '불러오는 중…' : '🔄 새로고침'}
+                    {loading ? '불러오는 중…' : '새로고침'}
                 </button>
             </div>
 
@@ -76,16 +73,16 @@ export default function VoiceLogPage() {
                 </div>
             )}
 
-            <div style={{ background: 'white', borderRadius: '12px', border: '1px solid #e0e0e0', overflow: 'hidden' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.9rem' }}>
-                    <thead style={{ background: '#f8f9fa', borderBottom: '1px solid #e0e0e0', color: '#555' }}>
+            <div className="ledger-scroll">
+                <table className="erp-sheet">
+                    <thead>
                         <tr>
-                            <th style={{ padding: '12px 16px' }}>일시</th>
-                            <th style={{ padding: '12px 16px' }}>상호 / 고객</th>
-                            <th style={{ padding: '12px 16px' }}>상태</th>
-                            <th style={{ padding: '12px 16px' }}>주문 번호</th>
-                            <th style={{ padding: '12px 16px' }}>대화 요약</th>
-                            <th style={{ padding: '12px 16px' }}>상세</th>
+                            <th>일시</th>
+                            <th>상호 / 고객</th>
+                            <th>상태</th>
+                            <th>주문 번호</th>
+                            <th>대화 요약</th>
+                            <th>상세</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -97,21 +94,21 @@ export default function VoiceLogPage() {
                             </tr>
                         ) : (
                             logs.map(log => (
-                                <tr key={log.id} style={{ borderBottom: '1px solid #f0f0f0', cursor: 'pointer' }} onClick={() => setSelectedLog(log)}>
-                                    <td style={{ padding: '12px 16px', whiteSpace: 'nowrap' }}>{formatTime(log.createdAt)}</td>
-                                    <td style={{ padding: '12px 16px', fontWeight: 600 }}>{log.customerName || '미지정 (비회원 등)'}</td>
-                                    <td style={{ padding: '12px 16px' }}>{statusBadge(log.status)}</td>
-                                    <td style={{ padding: '12px 16px', fontWeight: 600, color: log.orderId ? '#137333' : '#888' }}>
+                                <tr key={log.id} style={{ cursor: 'pointer' }} onClick={() => setSelectedLog(log)}>
+                                    <td style={{ whiteSpace: 'nowrap' }}>{formatTime(log.createdAt)}</td>
+                                    <td style={{ fontWeight: 600 }}>{log.customerName || '미지정 (비회원 등)'}</td>
+                                    <td style={{ whiteSpace: 'nowrap' }}>{statusBadge(log.status)}</td>
+                                    <td style={{ fontWeight: 600, color: log.orderId ? '#137333' : '#888' }}>
                                         {log.orderId ? `#${log.orderId}` : '-'}
                                     </td>
-                                    <td style={{ padding: '12px 16px', maxWidth: '300px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: '#555' }}>
+                                    <td style={{ maxWidth: '300px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: '#555' }}>
                                         {log.transcript ? log.transcript.replace(/\n/g, '  |  ') : (log.errorMessage ? `오류: ${log.errorMessage}` : '-')}
                                     </td>
-                                    <td style={{ padding: '12px 16px' }}>
+                                    <td style={{ whiteSpace: 'nowrap' }}>
                                         <button
                                             type="button"
                                             onClick={(e) => { e.stopPropagation(); setSelectedLog(log); }}
-                                            style={{ padding: '4px 10px', fontSize: '0.8rem', background: '#f1f3f4', border: '1px solid #dadce0', borderRadius: '4px', cursor: 'pointer' }}
+                                            className="action-btn" style={{ minHeight: 0, padding: '4px 10px', fontSize: '0.8rem' }}
                                         >
                                             상세 보기
                                         </button>

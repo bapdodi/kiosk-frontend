@@ -105,9 +105,9 @@ function App() {
           refreshCategories()
         ]);
 
-        // The kiosk and Naver screens need the public catalog. Admin product data
+        // The kiosk screen needs the public catalog. Admin product data
         // is loaded only when its management screen is opened.
-        if (initialPath === '/' || initialPath.startsWith('/admin/naver')) {
+        if (initialPath === '/') {
           await fetchProducts(true);
         }
 

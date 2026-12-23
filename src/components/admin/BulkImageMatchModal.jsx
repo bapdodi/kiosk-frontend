@@ -266,7 +266,7 @@ const BulkImageMatchModal = ({ isOpen, onClose, products, onUpdateSuccess }) => 
         <div className="modal-overlay" style={{ zIndex: 3000 }}>
             <div className="modal-content" style={{ maxWidth: '900px', width: '90%', height: '80vh', display: 'flex', flexDirection: 'column' }}>
                 <div style={{ padding: '20px', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <h2 style={{ fontSize: '1.4rem', fontWeight: 800 }}>📸 이미지 일괄 매칭 및 업로드</h2>
+                    <h2 style={{ fontSize: '1.4rem', fontWeight: 800 }}>이미지 일괄 매칭 및 업로드</h2>
                     <button className="modal-close-btn" onClick={onClose} style={{ position: 'relative', top: 0, right: 0 }}>×</button>
                 </div>
 
@@ -282,7 +282,7 @@ const BulkImageMatchModal = ({ isOpen, onClose, products, onUpdateSuccess }) => 
                             onChange={handleFileChange}
                             style={{ display: 'none' }}
                         />
-                        <label htmlFor="bulk-img-input" className="apply-btn" style={{ background: '#3b82f6', display: 'inline-block', cursor: 'pointer' }}>
+                        <label htmlFor="bulk-img-input" className="apply-btn" style={{ display: 'inline-block', cursor: 'pointer' }}>
                             📁 파일 선택하기
                         </label>
                     </div>

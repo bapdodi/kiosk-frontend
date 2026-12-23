@@ -1,18 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import './ledger.css';
+import { exportStatementXlsx, exportTableXlsx, printStatement, printTable } from '../../utils/statement';
+import { lineBody, newLine, number, period, send, toLine } from '../../utils/sales';
+import Balances from './SalesLedger';
+import Summary from './SalesSummary';
+import { AddedRows, ItemPicker, NewSale, ReceiptForm } from './SaleForms';
 
-const number = value => Number(value ?? 0).toLocaleString('ko-KR');
 const total = row => Number(row.totalAmount) + Number(row.totalVat);
-const iso = date => date.toISOString().slice(0, 10);
-
-function period(label) {
-  const day = new Date(new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' }));
-  if (label === '어제') day.setUTCDate(day.getUTCDate() - 1);
-  const to = iso(day);
-  if (label === '이번 달') day.setUTCDate(1);
-  if (label === '이번 주') day.setUTCDate(day.getUTCDate() - (day.getUTCDay() + 6) % 7);
-  return { from: iso(day), to };
-}
 
 function useHistory(path) {
   const [state, setState] = useState({});
@@ -49,23 +43,34 @@ function calculate(line, draft) {
   return { ...line, ea, price, remark, gum, vat, invalid, change };
 }
 
-function Voucher({ row, close, saved }) {
+function Voucher({ row, customer, close, saved }) {
   const dialog = useRef(null);
   const { erpDate, voucherNo, vendorCode, vendorName } = row;
   const { data, error } = useHistory('/detail?' + new URLSearchParams({ kind: 3, date: erpDate, voucherNo, vendorCode }));
   const [draft, setDraft] = useState({});
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
+  const [removed, setRemoved] = useState([]); // 뺄 줄의 lineId
+  const [added, setAdded] = useState([]);
+  const [paying, setPaying] = useState(false);
+  const search = useRef(null);
   useEffect(() => { dialog.current.showModal(); }, []);
   const lines = (data?.lines || []).map((line,i) => calculate(line,draft[i] || {}));
-  const changes = lines.map(l => l.change).filter(Boolean);
-  const invalid = lines.some(l => l.invalid);
-  const amount = lines.reduce((sum,l) => sum + l.gum,0);
-  const vat = lines.reduce((sum,l) => sum + l.vat,0);
+  const kept = lines.filter(l => !removed.includes(l.lineId));
+  const withVat = (data?.lines || []).some(l => Number(l.vat)); // 서버도 같은 규칙으로 추가 줄의 부가세를 정한다
+  const extra = added.map(l => newLine(l, withVat));
+  const changes = kept.map(l => l.change).filter(Boolean);
+  const dirty = changes.length + removed.length + added.length;
+  const invalid = [...kept, ...extra].some(l => l.invalid);
+  const amount = [...kept, ...extra].reduce((sum,l) => sum + l.gum,0);
+  const vat = [...kept, ...extra].reduce((sum,l) => sum + l.vat,0);
+  const payments = data?.payments || [];
+  const paid = payments.reduce((sum,p) => sum + Number(p.amount),0);
+  const linked = lines.some(l => l.amountLock === '연결 주문');
   const editable = data?.version && !data.readOnlyReason;
 
   function exit() {
-    if (!busy && (!changes.length || window.confirm('저장하지 않은 변경 내용을 버리고 닫을까요?'))) close();
+    if (!busy && (!dirty || window.confirm('저장하지 않은 변경 내용을 버리고 닫을까요?'))) close();
   }
 
   function move(e, i, col) {
@@ -103,13 +108,13 @@ function Voucher({ row, close, saved }) {
   }
 
   async function save() {
-    if (!window.confirm(changes.length+'행을 수정합니다. 합계 '+number(total(data))+'원 → '+number(amount+vat)+'원\n수량 변경 시 현재고도 달라집니다. ERP에 저장할까요?')) return;
+    if (!window.confirm([changes.length && changes.length+'행 수정', added.length && added.length+'행 추가', removed.length && removed.length+'행 빼기'].filter(Boolean).join(', ')+'. 합계 '+number(total(data))+'원 → '+number(amount+vat)+'원\n수량 변경 시 현재고도 달라집니다. ERP에 저장할까요?')) return;
     setBusy(true);
     setMessage('');
     try {
       const response = await fetch('/api/erp-receiving/admin/sales/edit', {
         method:'POST', headers:{'Content-Type':'application/json'},
-        body: JSON.stringify({ date:erpDate, voucherNo, vendorCode, version:data.version, changes }),
+        body: JSON.stringify({ date:erpDate, voucherNo, vendorCode, version:data.version, changes, deletes:removed, adds:lineBody(added) }),
       });
       const result = await response.json();
       if (!response.ok || !result.version) {
@@ -122,9 +127,26 @@ function Voucher({ row, close, saved }) {
     } finally { setBusy(false); }
   }
 
+  // 전표 취소·입금 삭제처럼 저장할 변경과 따로 바로 실행하는 작업
+  async function act(question, path, body, done) {
+    if (!window.confirm(question)) return;
+    setBusy(true);
+    setMessage('');
+    try {
+      await send('/api/erp-sales/admin/' + path, body);
+      saved(done);
+    } catch (e) { setMessage(e.message); } finally { setBusy(false); }
+  }
+
+  const statement = () => ({
+    id: `${erpDate.replaceAll('.','')}-${voucherNo}`, customerName: vendorName || String(vendorCode),
+    timestamp: '20' + erpDate.replaceAll('.','-') + 'T00:00:00', vatAmount: Number(data.totalVat),
+    rows: data.lines.map(l => ({ name: l.itemName || String(l.itemCode), option: l.gyu, quantity: Number(l.ea), unitPrice: Number(l.price), amount: Number(l.gum) })),
+  });
+
   function cell(line,i,col) {
     const field = fields[col];
-    const locked = !editable || (col < 2 && line.amountLock);
+    const locked = !editable || (col < 2 && line.amountLock) || removed.includes(line.lineId);
     const changed = String(data.lines[i][field]) !== line[field];
     return <td className={changed ? 'modified' : ''}>
       {locked ? (col === 2 ? line.remark : number(line[field])) :
@@ -141,86 +163,146 @@ function Voucher({ row, close, saved }) {
     </td>;
   }
 
-  return <dialog ref={dialog} className="ledger voucher" onCancel={e => { e.preventDefault(); exit(); }} aria-label="매출 전표 상세">
+  return <dialog ref={dialog} className="ledger voucher" onCancel={e => { if (e.target === dialog.current) { e.preventDefault(); exit(); } }} aria-label="매출 전표 상세">
     <header><div><small>매출 전표 · 20{erpDate} · No. {voucherNo}</small><h2>{vendorName || vendorCode}</h2></div>
       <button disabled={busy} onClick={exit}>닫기 ×</button></header>
     {!data ? <p role="status">{error ? '전표를 불러오지 못했습니다. 닫고 다시 열어 주세요.' : '전표 조회 중…'}</p> :
       <>
         <small>{data.readOnlyReason || (editable ? 'Enter 다음 칸 · ↑ ↓ 행 이동 · 수량과 단가는 엑셀에서 여러 행 붙여넣기 가능' : '읽기 전용')}</small>
         <div className="ledger-scroll"><table className="erp-sheet sale-sheet freeze-2">
-          <thead><tr>{['No.','품명','규격','단위','수량','단가','금액','부가세','합계','적요','메모'].map(label => <th key={label}>{label}</th>)}</tr></thead>
-          <tbody>{lines.map((line, i) => <tr key={line.lineId} className={line.invalid ? 'invalid' : ''}>
+          <thead><tr>{['No.','품명','규격','단위','수량','단가','금액','부가세','합계','적요','메모'].map(label => <th key={label}>{label}</th>)}{editable && !linked && <th />}</tr></thead>
+          <tbody>{lines.map((line, i) => <tr key={line.lineId} className={removed.includes(line.lineId) ? 'removed' : line.invalid ? 'invalid' : ''}>
             <td>{line.editNo ?? i+1}</td><td><b>{line.itemName || line.itemCode}</b>
               {line.amountLock && <small>{line.amountLock} · 수량 및 단가 고정</small>}</td>
             <td>{line.gyu}</td><td>{line.danwi}</td>{cell(line,i,0)}{cell(line,i,1)}
             <td>{number(line.gum)}</td><td>{number(line.vat)}</td><td><b>{number(line.gum+line.vat)}</b></td>
             {cell(line,i,2)}<td>{line.memo || '—'}</td>
-          </tr>)}</tbody>
+            {editable && !linked && <td><button disabled={busy} onClick={() => setRemoved(removed.includes(line.lineId)
+              ? removed.filter(id => id !== line.lineId) : [...removed, line.lineId])}>{removed.includes(line.lineId) ? '되살리기' : '빼기'}</button></td>}
+          </tr>)}
+          <AddedRows lines={added} setLines={setAdded} start={lines.length+1} withVat={withVat} busy={busy} spacer done={() => search.current?.focus()} /></tbody>
         </table></div>
-        <footer>{lines.length}행 · 공급가액 {number(amount)}원 · 부가세 {number(vat)}원
+        {editable && !linked && <ItemPicker inputRef={search} onPick={item => setAdded([...added, toLine(item, customer?.danga)])} />}
+        <footer>{kept.length+added.length}행 · 공급가액 {number(amount)}원 · 부가세 {number(vat)}원
           <strong>합계 {number(amount+vat)}원</strong></footer>
+        {payments.length > 0 && <div className="payments">{payments.map(p => <span key={p.lineId}>
+          {p.kind === 11 ? '카드' : '입금'} <b>{number(p.amount)}원</b> {p.memo !== '카드' && p.memo}
+          {editable && <button disabled={busy || dirty > 0} onClick={() => act(`${number(p.amount)}원 입금을 ERP에서 지울까요?`, 'receipts/delete',
+            { date:erpDate, lineId:p.lineId, customer:vendorCode, amount:Number(p.amount) }, '입금을 지웠습니다.')}>지우기</button>}</span>)}
+          <span>남은 금액 <b>{number(total(data)-paid)}원</b></span></div>}
         {(message || invalid) && <p role="alert">{message || '수량은 0이 아닌 정수, 단가는 0 이상의 정수로 입력하세요.'}</p>}
-        {editable && <div className="sale-actions">
-          <span>{changes.length ? changes.length+'행 변경 · 기존 합계 '+number(total(data))+'원' : '변경 없음'}</span>
-          <button disabled={!changes.length || busy} onClick={() => { setDraft({}); setMessage(''); }}>되돌리기</button>
-          <button disabled={!changes.length || busy || invalid} onClick={save}>{busy ? '저장 중…' : 'ERP 저장'}</button>
-        </div>}
+        <div className="sale-actions">
+          <span>{dirty > 0 && dirty+'행 변경 · 기존 합계 '+number(total(data))+'원'}</span>
+          <button disabled={busy || dirty > 0} onClick={() => printStatement(statement())}>거래명세서 인쇄</button>
+          <button disabled={busy || dirty > 0} onClick={() => exportStatementXlsx(statement())}>명세서 엑셀</button>
+          {editable && <>
+            <button disabled={busy || dirty > 0} onClick={() => setPaying(true)}>입금 등록</button>
+            {!linked && <button className="danger" disabled={busy || dirty > 0} onClick={() => act(
+              `이 전표(${lines.length}행, ${number(total(data))}원)를 취소합니다.${payments.length ? `\n함께 적힌 입금 ${number(paid)}원도 지워집니다.` : ''}\nERP에서 삭제할까요?`,
+              'vouchers/cancel', { date:erpDate, voucherNo, vendorCode, version:data.version, paid }, '매출 전표를 취소했습니다.')}>전표 취소</button>}
+            {dirty > 0 && <><button disabled={busy} onClick={() => { setDraft({}); setRemoved([]); setAdded([]); setMessage(''); }}>되돌리기</button>
+            <button className="primary" disabled={busy || invalid || !(kept.length+added.length)} onClick={save}>{busy ? '저장 중…' : 'ERP 저장'}</button></>}
+          </>}
+        </div>
       </>}
+    {paying && <ReceiptForm customer={{ code:vendorCode, name:vendorName || String(vendorCode) }} voucherNo={voucherNo}
+      date={'20'+erpDate.replaceAll('.','-')} amount={total(data)-paid} close={() => setPaying(false)} saved={saved} />}
   </dialog>;
 }
-function Results({ query, saved }) {
+
+const COLUMNS = [['거래처','vendorName'],['일자','erpDate'],['No.','voucherNo'],['대표 품목','firstItem'],['행 수','lineCount'],
+  ['공급가액','totalAmount'],['부가세','totalVat'],['합계','total']];
+
+function Results({ query, customers, saved }) {
   const { data, error } = useHistory('?' + new URLSearchParams({ ...query, kind: 3 }));
   const [selected, select] = useState(null);
   const [limit, setLimit] = useState(100);
+  const [sort, setSort] = useState(null);
+  const [returnsOnly, setReturnsOnly] = useState(false);
   if (!data) return <p role="status">{error ? '매출을 불러오지 못했습니다. 기간을 확인하고 다시 조회해 주세요.' : '매출 조회 중…'}</p>;
-  const sum = field => data.reduce((v, row) => v + Number(row[field] || 0), 0);
+  const rows = data.filter(row => !returnsOnly || Number(row.returnsAmount) > 0).map(row => ({ ...row, total: total(row) }));
+  if (sort) rows.sort((a,b) => sort.direction * (typeof a[sort.field] === 'number' ? a[sort.field]-b[sort.field]
+    : String(a[sort.field]).localeCompare(String(b[sort.field]),'ko',{ numeric:true })));
+  const sum = field => rows.reduce((v, row) => v + Number(row[field] || 0), 0);
   const net = sum('totalAmount'), returns = sum('returnsAmount'), vat = sum('totalVat');
+  const header = COLUMNS.map(([label]) => label);
+  const table = () => rows.map(row => [row.vendorName || String(row.vendorCode), '20'+row.erpDate, String(row.voucherNo), row.firstItem || '',
+    row.lineCount, Number(row.totalAmount), Number(row.totalVat), row.total]);
   return <>
     <div className="ledger-stats">
       {Object.entries({'총매출':net + returns,'반품':returns,'실매출':net,'부가세':vat,'합계 · 부가세 포함':net + vat}).map(([name,value]) =>
         <div key={name}>{name}<strong>{number(value)}원</strong></div>)}
     </div>
-    <header><b>매출 전표 {number(data.length)}건</b><small>{query.from} ~ {query.to} {query.q}</small></header>
-    {!data.length ? <p>조건에 맞는 매출 전표가 없습니다.</p> :
+    <header><b>매출 전표 {number(rows.length)}건</b>
+      <div className="form-row"><small>{query.from} ~ {query.to} {query.q}</small>
+        <label><input type="checkbox" checked={returnsOnly} onChange={e => setReturnsOnly(e.target.checked)} /> 반품 있는 전표만</label>
+        <button onClick={() => printTable('매출 전표', `${query.from} ~ ${query.to} ${query.q} · ${rows.length}건`, header, table())}>인쇄</button>
+        <button onClick={() => exportTableXlsx(`매출전표_${query.from}_${query.to}`, header, table())}>엑셀</button></div></header>
+    {!rows.length ? <p>조건에 맞는 매출 전표가 없습니다.</p> :
       <div className="ledger-scroll"><table className="erp-sheet freeze-1">
-        <thead><tr>{['거래처','일자','No.','대표 품목','행 수','공급가액','부가세','합계'].map(t => <th key={t}>{t}</th>)}</tr></thead>
-        <tbody>{data.slice(0,limit).map(row => <tr key={[row.erpDate,row.voucherNo,row.vendorCode].join('-')} onClick={() => select(row)}>
+        <thead><tr>{COLUMNS.map(([label,field]) => {
+          const direction = sort?.field === field ? sort.direction : 0;
+          return <th key={field} aria-sort={direction ? direction > 0 ? 'ascending' : 'descending' : 'none'}>
+            <button onClick={() => setSort(direction === -1 ? null : { field, direction:direction ? -1 : 1 })}>{label}{direction ? direction > 0 ? ' ↑' : ' ↓' : ''}</button></th>;
+        })}</tr></thead>
+        <tbody>{rows.slice(0,limit).map(row => <tr key={[row.erpDate,row.voucherNo,row.vendorCode].join('-')} onClick={() => select(row)}>
           <td><button onClick={() => select(row)}>{row.vendorName || row.vendorCode} ›</button></td>
           <td>20{row.erpDate}</td><td>{row.voucherNo}</td>
           <td>{row.firstItem || '—'}</td><td>{row.lineCount}</td>
-          <td>{number(row.totalAmount)}</td><td>{number(row.totalVat)}</td><td><b>{number(total(row))}원</b></td>
+          <td>{number(row.totalAmount)}</td><td>{number(row.totalVat)}</td><td><b>{number(row.total)}원</b></td>
         </tr>)}</tbody>
       </table></div>}
-    {limit < data.length && <button onClick={() => setLimit(limit + 100)}>100건 더 보기</button>}
-    {selected && <Voucher saved={saved} row={selected} close={() => select(null)} />}
+    {limit < rows.length && <button onClick={() => setLimit(limit + 100)}>100건 더 보기</button>}
+    {selected && <Voucher saved={saved} row={selected} customer={customers?.find(c => c.code === selected.vendorCode)} close={() => select(null)} />}
   </>;
 }
 
+const TABS = { vouchers: '매출 전표', balances: '거래처·미수금', summary: '집계' };
+
 export default function SalesPage() {
+  const [tab, setTab] = useState('vouchers');
   const [form, setForm] = useState(() => ({ ...period('오늘'), q: '' }));
   const [query, setQuery] = useState(form);
   const [revision, refresh] = useState(0);
   const [notice, setNotice] = useState('');
+  const [open, setOpen] = useState(null); // 'sale' | 'receipt'
+  const [customers, setCustomers] = useState(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch('/api/erp-sales/admin/balances', { signal: controller.signal })
+      .then(r => { if (!r.ok) throw new Error(); return r.json(); })
+      .then(list => { setCustomers(list); setFailed(false); })
+      .catch(() => { if (!controller.signal.aborted) setFailed(true); });
+    return () => controller.abort();
+  }, [revision]);
+  const changed = () => refresh(v => v + 1);
   function search(next) {
     setNotice('');
     setForm(next);
     setQuery(next);
-    refresh(v => v + 1);
+    changed();
   }
+  const saved = text => { setOpen(null); setNotice(text || '매출 전표를 저장했습니다.'); changed(); };
   return <section className="ledger">
-    <h2>매출 조회</h2>
-    <form onSubmit={e => { e.preventDefault(); search(form); }}>
-      <div>{['오늘','어제','이번 주','이번 달'].map(label =>
+    <header><h2 className="page-title">매출 조회</h2><div className="form-row">
+      <button disabled={!customers} onClick={() => setOpen('receipt')}>입금 등록</button>
+      <button className="primary" disabled={!customers} onClick={() => setOpen('sale')}>+ 새 매출 전표</button></div></header>
+    <div className="page-tabs" role="group" aria-label="매출 화면">{Object.entries(TABS).map(([key,label]) =>
+      <button key={key} aria-pressed={tab === key} onClick={() => { setTab(key); setNotice(''); }}>{label}</button>)}</div>
+    {tab !== 'balances' && <form onSubmit={e => { e.preventDefault(); search(form); }}>
+      <div>{['오늘','어제','이번 주','이번 달','지난달','올해'].map(label =>
         <button type="button" key={label} onClick={() => search({...form,...period(label)})}>{label}</button>)}</div>
       <div>{['from','to'].map(key => <input key={key} type="date" required aria-label={key === 'from' ? '시작일' : '종료일'}
         min={key === 'to' ? form.from : '2000-01-01'} max="2099-12-31" value={form[key]} onChange={e => setForm({...form,[key]:e.target.value})} />)}</div>
-      <input type="search" placeholder="거래처, 품명, 규격 검색" aria-label="전표 검색" value={form.q} onChange={e => setForm({...form,q:e.target.value})} />
+      {tab === 'vouchers' && <input type="search" placeholder="거래처, 품명, 규격 검색" aria-label="전표 검색" value={form.q} onChange={e => setForm({...form,q:e.target.value})} />}
       <button type="submit">조회</button>
-    </form>
+    </form>}
     {notice && <p role="status">{notice}</p>}
-    <Results key={revision} query={query} saved={() => {
-      setNotice('매출 전표를 저장했습니다.');
-      refresh(v => v + 1);
-    }} />
+    {tab === 'vouchers' && <Results key={revision} query={query} customers={customers} saved={saved} />}
+    {tab === 'balances' && <Balances customers={customers} error={failed} changed={changed} />}
+    {tab === 'summary' && <Summary key={revision} query={query} />}
+    {open === 'sale' && <NewSale customers={customers} close={() => setOpen(null)} saved={saved} />}
+    {open === 'receipt' && <ReceiptForm customers={customers} close={() => setOpen(null)} saved={saved} />}
   </section>;
 }

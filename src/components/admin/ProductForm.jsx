@@ -616,7 +616,7 @@ const ProductForm = () => {
                     align-items: center;
                     margin-bottom: 30px;
                 }
-                .admin-form-header h2 { font-size: 1.8rem; font-weight: 800; color: #011e29; margin-bottom: 5px; }
+                .admin-form-header h2 { font-size: 1.4rem; font-weight: 700; color: #1e293b; margin-bottom: 5px; }
                 .admin-form-header p { color: #64748b; font-size: 0.95rem; }
 
                 .admin-form-layout {
@@ -673,11 +673,11 @@ const ProductForm = () => {
                     align-items: center;
                     justify-content: center;
                 }
-                .flat-btn.navy { background: #1e293b; color: white; }
-                .flat-btn.navy:hover { background: #0f172a; }
+                .flat-btn.navy { background: var(--admin-primary); color: white; }
+                .flat-btn.navy:hover { background: #06634f; }
                 .flat-btn.border { background: white; border: 1px solid #e2e8f0; color: #64748b; }
                 .flat-btn.border:hover { background: #f8fafc; }
-                .flat-btn.gray { background: #f1f5f9; color: #64748b; }
+                .flat-btn.gray { background: white; border: 1px solid #ccd6e1; color: #334962; }
                 .flat-btn.large { padding: 15px 35px; font-size: 1rem; }
 
                 .img-upload-box { display: flex; flex-direction: column; gap: 15px; }

@@ -281,16 +281,15 @@ export default function SearchLogPage() {
     return (
         <section className="voice-log-page" aria-labelledby="search-log-title">
             <header className="voice-log-header">
-                <h2 id="search-log-title">🔍 검색 분석 · 은어 태그 관리</h2>
+                <h2 id="search-log-title" className="page-title">검색 분석 · 은어 태그 관리</h2>
                 <button type="button" onClick={() => setRefresh(v => v + 1)}>새로고침</button>
             </header>
 
-            <div className="search-log-tabs" role="tablist">
+            <div className="page-tabs" role="tablist">
                 <button
                     type="button"
                     role="tab"
                     aria-selected={tab === 'logs'}
-                    className={`search-log-tab ${tab === 'logs' ? 'active' : ''}`}
                     onClick={() => setTab('logs')}
                 >
                     실패 검색어 · 개선 루프
@@ -299,7 +298,6 @@ export default function SearchLogPage() {
                     type="button"
                     role="tab"
                     aria-selected={tab === 'enrich'}
-                    className={`search-log-tab ${tab === 'enrich' ? 'active' : ''}`}
                     onClick={() => setTab('enrich')}
                 >
                     AI 은어 태그 일괄 보강
@@ -415,8 +413,8 @@ export default function SearchLogPage() {
                                         <a href={`${API}/export?${query}&format=csv`}>CSV 내보내기</a>
                                     </div>
                                 </header>
-                                <div className="voice-log-table" role="region" tabIndex={0}>
-                                    <table>
+                                <div className="ledger-scroll" role="region" tabIndex={0}>
+                                    <table className="erp-sheet">
                                         <thead>
                                             <tr>
                                                 <th>일시</th>
@@ -500,8 +498,8 @@ export default function SearchLogPage() {
                     {applyStatus && <p role="status" className="voice-log-status voice-log-status--ordered">{applyStatus}</p>}
 
                     {enrichItems.length > 0 && (
-                        <div className="voice-log-table">
-                            <table>
+                        <div className="ledger-scroll">
+                            <table className="erp-sheet">
                                 <thead>
                                     <tr>
                                         <th>선택</th>

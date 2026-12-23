@@ -228,7 +228,7 @@ const CategoryManagement = () => {
     const currentCat = selectedCatId ? mainCategories.find(c => c.id === selectedCatId) : mainCategories[0];
 
     return (
-        <div style={{ padding: '20px' }}>
+        <div>
             {/* 카테고리 추가/수정 모달 */}
             {catModal.isOpen && (
                 <div style={{ position: 'fixed', top: 0, left: 0, width: '100%', height: '100%', background: 'rgba(0,0,0,0.5)', zIndex: 10000, display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
@@ -247,13 +247,13 @@ const CategoryManagement = () => {
                         <div style={{ display: 'flex', gap: '10px' }}>
                             <button
                                 onClick={handleModalSubmit}
-                                style={{ flex: 1, padding: '12px', background: '#3b82f6', color: 'white', border: 'none', borderRadius: '8px', cursor: 'pointer', fontWeight: 'bold' }}
+                                className="apply-btn" style={{ flex: 1 }}
                             >
                                 {catModal.isEdit ? '수정완료' : '등록하기'}
                             </button>
                             <button
                                 onClick={() => setCatModal({ ...catModal, isOpen: false })}
-                                style={{ flex: 1, padding: '12px', background: '#f1f5f9', color: '#64748b', border: 'none', borderRadius: '8px', cursor: 'pointer' }}
+                                className="action-btn" style={{ flex: 1 }}
                             >
                                 취소
                             </button>
@@ -262,42 +262,34 @@ const CategoryManagement = () => {
                 </div>
             )}
 
-            <div className="admin-header-title" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '30px' }}>
-                <h2 style={{ margin: 0, fontSize: '2rem', fontWeight: 900 }}>📁 카테고리 구성</h2>
-                <div style={{ display: 'flex', gap: '12px' }}>
-                    <div style={{ position: 'relative' }}>
+            <div className="admin-header-title">
+                <h2 className="page-title">카테고리 설정</h2>
+                <div style={{ display: 'flex', gap: '8px' }}>
+                    <div className="search-container" style={{ margin: 0, flex: '0 0 250px' }}>
                         <input
-                            placeholder="명칭으로 찾기..."
+                            className="search-input"
+                            placeholder="분류 이름 검색"
                             value={catSearchQuery}
                             onChange={(e) => setCatSearchQuery(e.target.value)}
-                            style={{ padding: '12px 52px 12px 40px', borderRadius: '10px', border: '1px solid #e2e8f0', width: '250px' }}
                         />
-                        <span style={{ position: 'absolute', left: '15px', top: '50%', transform: 'translateY(-50%)' }}>🔍</span>
+                        <span className="search-icon">🔍</span>
                         <AdminSearchClearButton value={catSearchQuery} onClear={() => setCatSearchQuery('')} />
                     </div>
                     <button
                         onClick={() => openCatModal('main')}
-                        style={{ padding: '12px 20px', background: '#10b981', color: 'white', border: 'none', borderRadius: '10px', cursor: 'pointer', fontWeight: 'bold' }}
+                        className="apply-btn"
                     >
                         + 대분류 추가
                     </button>
                 </div>
             </div>
 
-            <div style={{ display: 'flex', gap: '15px', marginBottom: '30px' }}>
+            <div className="page-tabs" role="group" aria-label="보기 방식">
                 {['grid', 'tabs'].map(mode => (
                     <button
                         key={mode}
                         onClick={() => setCatViewMode(mode)}
-                        style={{
-                            padding: '10px 20px',
-                            background: catViewMode === mode ? '#334155' : 'white',
-                            color: catViewMode === mode ? 'white' : '#64748b',
-                            border: '1px solid #e2e8f0',
-                            borderRadius: '8px',
-                            cursor: 'pointer',
-                            fontWeight: 'bold'
-                        }}
+                        aria-pressed={catViewMode === mode}
                     >
                         {mode === 'grid' ? '그리드 전체보기' : '탭으로 상세보기'}
                     </button>
@@ -305,20 +297,12 @@ const CategoryManagement = () => {
             </div>
 
             {catViewMode === 'tabs' && (
-                <div style={{ display: 'flex', gap: '10px', marginBottom: '25px', overflowX: 'auto', paddingBottom: '10px' }}>
+                <div style={{ display: 'flex', gap: '6px', marginBottom: '16px', flexWrap: 'wrap' }}>
                     {mainCategories.map(cat => (
                         <button
                             key={cat.id}
                             onClick={() => setSelectedCatId(cat.id)}
-                            style={{
-                                padding: '10px 20px',
-                                background: selectedCatId === cat.id ? '#3b82f6' : '#f8fafc',
-                                color: selectedCatId === cat.id ? 'white' : '#64748b',
-                                border: 'none',
-                                borderRadius: '25px',
-                                cursor: 'pointer',
-                                whiteSpace: 'nowrap'
-                            }}
+                            className={`sub-cat-btn ${selectedCatId === cat.id ? 'active' : ''}`}
                         >
                             {cat.name}
                         </button>
@@ -335,30 +319,29 @@ const CategoryManagement = () => {
                             onDragOver={(e) => { e.preventDefault(); setDragOverCategory({ type: 'main', id: main.id }); }}
                             onDragLeave={() => setDragOverCategory(null)}
                             onDrop={(e) => handleCategoryDrop(e, 'main', main.id)}
-                            style={{ background: 'white', borderRadius: '16px', border: dragOverCategory?.type === 'main' && dragOverCategory.id === main.id ? '2px solid #3b82f6' : '1px solid #e2e8f0', boxShadow: '0 4px 6px rgba(0,0,0,0.02)', display: 'flex', flexDirection: 'column', cursor: catSearchQuery.trim() ? 'default' : 'grab' }}>
+                            style={{ background: 'white', borderRadius: '16px', border: dragOverCategory?.type === 'main' && dragOverCategory.id === main.id ? '2px solid var(--admin-primary)' : '1px solid #e2e8f0', boxShadow: '0 4px 6px rgba(0,0,0,0.02)', display: 'flex', flexDirection: 'column', cursor: catSearchQuery.trim() ? 'default' : 'grab' }}>
                             <div style={{ padding: '20px', borderBottom: '1px solid #f1f5f9', display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: '#f8fafc', borderTopLeftRadius: '16px', borderTopRightRadius: '16px' }}>
-                                <div style={{ fontSize: '1.2rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                    <span style={{ fontSize: '1.5rem' }}>📁</span>
+                                <div style={{ fontSize: '1.05rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '8px' }}>
                                     {main.name}
                                 </div>
                                 <div style={{ display: 'flex', gap: '8px' }}>
                                     <button
                                         onClick={() => moveCategory('main', main.id, 'up')}
-                                        style={{ padding: '6px 8px', background: '#f1f5f9', color: '#64748b', border: '1px solid #cbd5e1', borderRadius: '6px', cursor: 'pointer', fontSize: '0.8rem' }}
+                                        className="action-btn" style={{ padding: '6px 8px', fontSize: '0.8rem' }}
                                     >▲</button>
                                     <button
                                         onClick={() => moveCategory('main', main.id, 'down')}
-                                        style={{ padding: '6px 8px', background: '#f1f5f9', color: '#64748b', border: '1px solid #cbd5e1', borderRadius: '6px', cursor: 'pointer', fontSize: '0.8rem' }}
+                                        className="action-btn" style={{ padding: '6px 8px', fontSize: '0.8rem' }}
                                     >▼</button>
                                     <button
                                         onClick={() => openCatModal('main', null, main)}
-                                        style={{ padding: '6px 12px', background: '#3b82f6', color: 'white', border: 'none', borderRadius: '6px', cursor: 'pointer', fontSize: '0.85rem' }}
+                                        className="action-btn"
                                     >
                                         수정
                                     </button>
                                     <button
                                         onClick={() => deleteMainCategory(main.id)}
-                                        style={{ padding: '6px 12px', background: 'white', color: '#ef4444', border: '1px solid #ef4444', borderRadius: '6px', cursor: 'pointer', fontSize: '0.85rem' }}
+                                        className="action-btn delete"
                                     >
                                         삭제
                                     </button>
@@ -370,7 +353,7 @@ const CategoryManagement = () => {
                                     <span style={{ fontSize: '0.8rem', fontWeight: 700, color: '#94a3b8' }}>중분류</span>
                                     <button
                                         onClick={() => openCatModal('sub', main.id)}
-                                        style={{ padding: '5px 10px', background: '#334155', color: 'white', border: 'none', borderRadius: '5px', fontSize: '0.75rem', cursor: 'pointer' }}
+                                        className="action-btn" style={{ minHeight: 0, padding: '5px 10px', fontSize: '0.8rem' }}
                                     >
                                         + 중분류 추가
                                     </button>
@@ -383,7 +366,7 @@ const CategoryManagement = () => {
                                         onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); setDragOverCategory({ type: 'sub', id: sub.id, parentId: main.id }); }}
                                         onDragLeave={() => setDragOverCategory(null)}
                                         onDrop={(e) => { e.stopPropagation(); handleCategoryDrop(e, 'sub', sub.id, main.id); }}
-                                        style={{ background: '#f8fafc', borderRadius: '10px', padding: '15px', marginBottom: '10px', border: dragOverCategory?.type === 'sub' && dragOverCategory.id === sub.id ? '2px solid #3b82f6' : '1px solid transparent', cursor: catSearchQuery.trim() ? 'default' : 'grab' }}>
+                                        style={{ background: '#f8fafc', borderRadius: '10px', padding: '15px', marginBottom: '10px', border: dragOverCategory?.type === 'sub' && dragOverCategory.id === sub.id ? '2px solid var(--admin-primary)' : '1px solid transparent', cursor: catSearchQuery.trim() ? 'default' : 'grab' }}>
                                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                                             <div style={{ fontWeight: 700, color: '#1e293b' }}>• {sub.name}</div>
                                             <div style={{ display: 'flex', gap: '8px' }}>
@@ -397,7 +380,7 @@ const CategoryManagement = () => {
                                                 >▼</button>
                                                 <button
                                                     onClick={() => openCatModal('sub', main.id, sub)}
-                                                    style={{ background: 'none', border: 'none', color: '#3b82f6', cursor: 'pointer', fontSize: '0.8rem', fontWeight: 600 }}
+                                                    style={{ background: 'none', border: 'none', color: 'var(--admin-primary)', cursor: 'pointer', fontSize: '0.8rem', fontWeight: 600 }}
                                                 >
                                                     수정
                                                 </button>
@@ -419,10 +402,10 @@ const CategoryManagement = () => {
                 currentCat && (
                     <div style={{ maxWidth: '800px', margin: '0 auto', background: 'white', borderRadius: '20px', border: '1px solid #e2e8f0', padding: '30px' }}>
                         <div className="admin-header-title" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '30px', borderBottom: '2px solid #f1f5f9', paddingBottom: '20px' }}>
-                            <h2 style={{ margin: 0 }}>📁 {currentCat.name}</h2>
+                            <h2 className="page-title">{currentCat.name}</h2>
                             <div style={{ display: 'flex', gap: '10px' }}>
-                                <button onClick={() => openCatModal('main', null, currentCat)} style={{ padding: '10px 20px', background: '#3b82f6', color: 'white', border: 'none', borderRadius: '10px', cursor: 'pointer' }}>대분류 정보 수정</button>
-                                <button onClick={() => deleteMainCategory(currentCat.id)} style={{ padding: '10px 20px', background: 'white', color: '#ef4444', border: '1px solid #ef4444', borderRadius: '10px', cursor: 'pointer' }}>대분류 삭제</button>
+                                <button onClick={() => openCatModal('main', null, currentCat)} className="action-btn">대분류 정보 수정</button>
+                                <button onClick={() => deleteMainCategory(currentCat.id)} className="action-btn delete">대분류 삭제</button>
                             </div>
                         </div>
                     </div>

@@ -241,9 +241,9 @@ const CashLedgerPage = () => {
         width: '100%', border: 'none', outline: 'none', background: 'transparent',
         padding: '10px 12px', fontSize: '1.02rem', fontFamily: 'inherit', boxSizing: 'border-box',
     };
-    const gridCell = { borderRight: '1px solid #e2e8f0', borderBottom: '1px solid #e2e8f0', padding: 0 };
+    const gridCell = { borderRight: '1px solid #d5dfe8', borderBottom: '1px solid #d5dfe8', padding: 0 };
     const gridHead = {
-        background: '#f1f5f9', borderRight: '1px solid #cbd5e1', borderBottom: '1px solid #cbd5e1',
+        background: '#e7eef5', borderRight: '1px solid #d5dfe8', borderBottom: '1px solid #d5dfe8',
         padding: '11px 8px', fontSize: '0.9rem', fontWeight: 700, color: '#334155', textAlign: 'center',
         textTransform: 'none', letterSpacing: 0,
     };
@@ -251,9 +251,9 @@ const CashLedgerPage = () => {
     const balColor = (b) => (b < 0 ? '#dc2626' : '#0f172a');
 
     return (
-        <div style={{ padding: '24px', maxWidth: '1200px' }}>
+        <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap', marginBottom: '14px' }}>
-                <h2 style={{ margin: 0, fontSize: '1.4rem' }}>금전 출납부</h2>
+                <h2 className="page-title">금전 출납부</h2>
                 <select className="admin-input-small" style={{ width: '160px' }} value={month} onChange={e => setMonth(e.target.value)}>
                     <option value="">전체</option>
                     {months.map(m => <option key={m} value={m}>{m.replace('-', '년 ')}월</option>)}

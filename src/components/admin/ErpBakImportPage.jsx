@@ -250,8 +250,8 @@ const ErpBakImportPage = () => {
     const isWorking = Boolean(busy) || uploadPercent !== null;
 
     return (
-        <div style={{ padding: '24px', maxWidth: '1100px' }}>
-            <h2 style={{ margin: '0 0 6px', fontSize: '1.4rem' }}>ERP 백업(.bak) 반영</h2>
+        <div>
+            <h2 className="page-title" style={{ marginBottom: '6px' }}>ERP 백업(.bak) 반영</h2>
             <p style={{ margin: '0 0 20px', color: '#64748b', fontSize: '0.9rem', lineHeight: 1.6 }}>
                 매장 ERP 백업 파일을 올리면 현재 ERP 와 물품(ITEM) 차이를 보여줍니다. 체크한 품목만 반영되고,
                 반영 전 ITEM 테이블 전체가 자동 백업됩니다. 재고(JEGO)는 수시로 바뀌어 차이 목록에서는 빼지만,
@@ -259,7 +259,7 @@ const ErpBakImportPage = () => {
             </p>
 
             {/* ── 1. 업로드 ── */}
-            <section style={{ border: '1px solid #e2e8f0', borderRadius: '10px', padding: '18px', marginBottom: '16px' }}>
+            <section style={{ background: 'white', border: '1px solid #e2e8f0', borderRadius: '10px', padding: '18px', marginBottom: '16px' }}>
                 <h3 style={{ margin: '0 0 12px', fontSize: '1rem' }}>1. 백업 파일 올리기</h3>
                 <input
                     ref={fileInputRef}
@@ -318,7 +318,7 @@ const ErpBakImportPage = () => {
 
             {/* ── 2. 차이 확인 + 반영 ── */}
             {diff && (
-                <section style={{ border: '1px solid #e2e8f0', borderRadius: '10px', overflow: 'hidden' }}>
+                <section style={{ background: 'white', border: '1px solid #e2e8f0', borderRadius: '10px', overflow: 'hidden' }}>
                     <div style={{ padding: '18px', borderBottom: '1px solid #e2e8f0' }}>
                         <h3 style={{ margin: '0 0 6px', fontSize: '1rem' }}>2. 차이 확인하고 반영하기</h3>
                         <span style={{ color: '#64748b', fontSize: '0.88rem' }}>
@@ -327,18 +327,12 @@ const ErpBakImportPage = () => {
                         </span>
                     </div>
 
-                    <div style={{ display: 'flex', gap: '6px', padding: '12px 18px', borderBottom: '1px solid #e2e8f0' }}>
+                    <div className="page-tabs" style={{ marginBottom: 0 }} role="group" aria-label="차이 종류">
                         {TABS.map(tab => (
                             <button
                                 key={tab.key}
                                 onClick={() => { setActiveTab(tab.key); setVisibleCount(PAGE_SIZE); }}
-                                style={{
-                                    padding: '7px 14px', borderRadius: '999px', cursor: 'pointer', fontSize: '0.88rem',
-                                    border: `1px solid ${activeTab === tab.key ? tab.color : '#e2e8f0'}`,
-                                    background: activeTab === tab.key ? tab.color : '#fff',
-                                    color: activeTab === tab.key ? '#fff' : '#334155',
-                                    fontWeight: activeTab === tab.key ? 700 : 500,
-                                }}
+                                aria-pressed={activeTab === tab.key}
                             >
                                 {tab.label} {diff[tab.key].length}
                             </button>

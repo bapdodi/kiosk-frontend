@@ -2,10 +2,7 @@
     --voice-log-border: #dce3ed;
     --voice-log-soft: #f5f7fb;
     --voice-log-ink: #18243a;
-    --voice-log-accent: #1d53ba;
-    max-width: 1220px;
-    margin: 0 auto;
-    padding: clamp(14px, 2.4vw, 30px);
+    --voice-log-accent: #087960;
     color: var(--voice-log-ink);
 }
 
@@ -25,8 +22,9 @@
     background: #fff;
     color: inherit;
     font: inherit;
+    font-size: .9rem;
 }
-.voice-log-page button, .voice-log-exports a, .voice-log-improve summary { cursor: pointer; }
+.voice-log-page button, .voice-log-exports a, .voice-log-improve summary { cursor: pointer; font-weight: 650; }
 .voice-log-page button:disabled { opacity: .55; cursor: default; }
 .voice-log-page .voice-log-primary { background: var(--voice-log-accent); color: white; border-color: var(--voice-log-accent); }
 .voice-log-filters {
@@ -59,11 +57,6 @@
 .voice-log-improve button { margin-right: 8px; }
 .voice-log-exports a { display: inline-flex; align-items: center; text-decoration: none; color: var(--voice-log-accent); }
 .voice-log-exports a:hover { text-decoration: underline; }
-.voice-log-table { overflow-x: auto; border: 1px solid var(--voice-log-border); border-radius: 10px; background: white; }
-.voice-log-table table { width: 100%; border-collapse: collapse; text-align: left; font-size: .9rem; }
-.voice-log-table th, .voice-log-table td { padding: 8px 12px; border-bottom: 1px solid var(--voice-log-border); white-space: nowrap; }
-.voice-log-table th { background: var(--voice-log-soft); }
-.voice-log-table tr:last-child td { border-bottom: 0; }
 .voice-log-pagination { justify-content: center; margin: 12px 0; }
 .voice-log-status { display: inline-block; padding: 3px 8px; border-radius: 6px; background: #e8effc; color: #214c8d; font-weight: 650; white-space: nowrap; }
 .voice-log-status--ordered { background: #d9f3e4; color: #145c33; }
@@ -72,24 +65,6 @@
 .voice-log-dialog { max-width: min(760px, calc(100% - 28px)); width: 100%; max-height: 85vh; padding: 18px; border: 1px solid var(--voice-log-border); border-radius: 12px; color: var(--voice-log-ink); }
 .voice-log-dialog::backdrop { background: rgb(17 25 42 / 58%); }
 .voice-log-dialog header { display: flex; justify-content: space-between; gap: 12px; align-items: start; }
-
-.search-log-tabs {
-    display: flex;
-    gap: 8px;
-    margin-bottom: 14px;
-}
-
-.search-log-tab {
-    padding: 8px 16px;
-    border-radius: 8px;
-    font-weight: 700;
-}
-
-.search-log-tab.active {
-    background: var(--voice-log-accent);
-    color: #fff;
-    border-color: var(--voice-log-accent);
-}
 
 .search-missed-list {
     list-style: none;

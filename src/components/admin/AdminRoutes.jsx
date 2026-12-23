@@ -6,7 +6,6 @@ import CashLedgerPage from './CashLedgerPage';
 import CategoryManagement from './CategoryManagement';
 import ErpBakImportPage from './ErpBakImportPage';
 import ErpReceivingPage from './ErpReceivingPage';
-import NaverSyncPage from './NaverSyncPage';
 import OrderManagement from './OrderManagement';
 import ProductForm from './ProductForm';
 import ProductManagement from './ProductManagement';
@@ -29,7 +28,6 @@ export default function AdminRoutes(layoutProps) {
         <Route path="products/edit/:id" element={<AdminProductsGate><ProductForm /></AdminProductsGate>} />
         <Route path="categories" element={<CategoryManagement />} />
         <Route path="orders" element={<OrderManagement />} />
-        <Route path="naver" element={<NaverSyncPage />} />
         <Route path="erp-bak" element={<ErpBakImportPage />} />
         <Route path="sales" element={<SalesPage />} />
         <Route path="erp-receiving" element={<ErpReceivingPage key="receive" />} />

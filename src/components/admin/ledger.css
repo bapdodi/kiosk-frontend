@@ -15,7 +15,6 @@
 }
 @media (max-height:650px) {
   .admin-sidebar { overflow-y: auto; }
-  .admin-sidebar .admin-flyout { position: static; width: auto; transform: none; }
 }
 .erp-workspace { color: #1e293b; }
 .erp-workspace .admin-section-body { overflow-x: auto; }
@@ -77,7 +76,6 @@ dialog.voucher { width:min(1480px,96vw); max-width:96vw; max-height:92dvh; margi
 .sale-sheet input:focus { outline:2px solid #087960; outline-offset:-2px; background:white; }
 .sale-actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-top:14px; }
 .sale-actions span { margin-right:auto; color:#52677f; }
-.sale-actions button:last-child { background:#087960; color:white; }
 .sale-actions button:disabled { opacity:.55; cursor:default; }
 .voucher [role=alert] { color:#ac312a; }
 
@@ -145,6 +143,7 @@ table.erp-sheet {
 .erp-sheet.freeze-3 > thead > tr > th:nth-child(3) { z-index:5; }
 .erp-sheet th { text-align:left; }
 .erp-sheet.sale-sheet :is(td,th):nth-child(n+5) { text-align:right; }
+.erp-sheet.sale-sheet th:nth-child(10) { text-align:left; }
 .erp-sheet.sale-sheet td:has(input) { padding:0; background:white; }
 .erp-sheet.sale-sheet td.modified:has(input) { background:#fff3cb; }
 .erp-sheet.sale-sheet tr.invalid td { background:#ffe7e5; }
@@ -169,7 +168,7 @@ table.erp-sheet {
   text-align:right;
 }
 .ledger-stats div:last-child { border:0; }
-section.ledger > .ledger-scroll .erp-sheet :is(td,th):nth-child(4) { text-align:left; }
+section.ledger > .ledger-scroll .erp-sheet:not(.text-1,.text-3) :is(td,th):nth-child(4) { text-align:left; }
 .ledger .erp-sheet td button { min-height:0; white-space:normal; overflow-wrap:anywhere; }
 .stock-view {
   display:grid;
@@ -196,8 +195,10 @@ section.ledger > .ledger-scroll .erp-sheet :is(td,th):nth-child(4) { text-align:
 .supplier-picker tbody tr.active { background:#d6f4e9; color:#03634c; font-weight:700; }
 .supplier-picker tr.active td:first-child { box-shadow:inset 4px 0 #087960; }
 .sheet-tools { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px; font-size:14px; }
-.sheet-tools small { color:#566b81; margin-right:auto; }
+.sheet-tools b { margin-right:auto; }
+.sheet-tools small { order:3; width:100%; color:#566b81; }
 .sheet-tools button { border:1px solid #bfcfda; background:white; border-radius:5px; padding:7px 10px; color:#076b58; cursor:pointer; }
+.sheet-tools button.primary:enabled { background:#087960; border-color:#087960; color:white; }
 .sheet-tools button:disabled { color:#8391a1; cursor:default; }
 .stock-sheet { user-select:none; }
 .stock-sheet :is(td,th) { text-align:right; }
@@ -214,8 +215,6 @@ section.ledger > .ledger-scroll .erp-sheet :is(td,th):nth-child(4) { text-align:
 }
 @media(max-width:767.98px) {
   .stock-view { gap:12px; }
-  .sheet-tools small { order:3; width:100%; }
-  .sheet-tools b { margin-right:auto; }
   .erp-sheet > :is(thead,tbody) > tr > :is(td,th) { padding:7px; }
   .entry-scroll { scroll-padding-left:165px; }
   .erp-sheet.entry-sheet { min-width:1050px; }
@@ -225,4 +224,108 @@ section.ledger > .ledger-scroll .erp-sheet :is(td,th):nth-child(4) { text-align:
 @media(max-width:600px) {
   .erp-sheet.stock-sheet > :is(thead,tbody) > tr > :is(td,th) { padding-inline:5px; }
   .stock-sheet.freeze-2 > :is(thead,tbody) > tr > :nth-child(2) { min-width:96px; }
+}
+
+/* 매출 화면: 탭, 거래처·품목 고르기, 전표 작성 */
+.form-row, .tabs, .payments { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+.form-row { margin:12px 0; }
+.ledger header .form-row { margin:0; }
+.ledger label { display:inline-flex; align-items:center; gap:6px; font-size:14px; }
+.ledger input[type=checkbox] { min-height:0; width:16px; height:16px; }
+.ledger select { font:inherit; font-size:14px; min-height:40px; padding:8px 12px; border:1px solid #ccd6e1; border-radius:8px; background:white; color:#334962; }
+.ledger > .tabs { margin-bottom:14px; }
+.tabs button[aria-pressed=true], .ledger button.primary { background:#087960; color:white; border-color:#087960; }
+.ledger button.danger { color:#b3322b; }
+.ledger button:disabled { opacity:.5; cursor:default; }
+.ledger-stats.plain div:nth-child(2) strong { color:#162d45; }
+.ledger-stats.plain div:last-child strong { color:white; }
+.ledger .erp-sheet th button { all:unset; cursor:pointer; }
+.ledger .erp-sheet:is(.text-1,.text-3,.text-4) > :is(thead,tbody) > tr > :is(td,th) { text-align:right; }
+.ledger .erp-sheet.text-1 > :is(thead,tbody) > tr > :first-child,
+.ledger .erp-sheet.text-3 > :is(thead,tbody) > tr > :nth-child(-n+3),
+.ledger .erp-sheet.text-4 > :is(thead,tbody) > tr > :nth-child(-n+4) { text-align:left; }
+.sale-sheet tr.removed td { color:#98a5b3; text-decoration:line-through; }
+.payments { margin-top:12px; font-size:14px; }
+.payments span { padding:6px 10px; border:1px solid #cfe5dc; border-radius:8px; background:#f0faf6; }
+.payments button { min-height:0; padding:2px 8px; margin-left:6px; }
+.picker { position:relative; flex:1 1 260px; }
+.picker input { width:100%; }
+.voucher > .picker { margin-top:10px; }
+.picker ul { position:absolute; z-index:20; left:0; right:0; margin:4px 0 0; padding:0; list-style:none; max-height:280px; overflow:auto; background:white; border:1px solid #bdcbd8; border-radius:8px; box-shadow:0 8px 24px #112d4930; }
+.picker li { padding:0; border-bottom:1px solid #edf1f5; }
+.picker li > small { padding:10px 12px; }
+.ledger .picker li button { width:100%; border:0; border-radius:0; text-align:left; }
+.ledger .picker li small { display:inline; margin-left:6px; }
+.ledger .picker li > small { display:block; margin:0; }
+.picked { display:flex; align-items:center; gap:10px; flex:1 1 260px; }
+.voucher:has(.picker ul) { min-height:min(560px,92dvh); }
+dialog.voucher.small { width:min(460px,96vw); }
+.ledger form.receipt { display:grid; gap:10px; border:0; padding:12px 0 0; margin:0; }
+.receipt label { display:grid; grid-template-columns:56px 1fr; }
+.form-row + small, .ledger-stats + small { margin:8px 0; }
+
+/* ══ 관리자 공통 모양: 제목·탭·버튼·입력칸·표. 새 화면도 인라인 색 대신 이 클래스를 쓴다 ══ */
+.admin-content .page-title { margin:0; font-size:1.4rem; font-weight:700; color:#1e293b; }
+.admin-content .admin-header-title { margin-bottom:16px; gap:12px; flex-wrap:wrap; }
+
+.admin-content .page-tabs { display:flex; overflow-x:auto; margin-bottom:16px; box-shadow:inset 0 -2px #e2e8f0; }
+.admin-content .page-tabs button {
+  flex:none; min-height:0; padding:12px clamp(8px,1vw,18px); border:0; border-bottom:2px solid transparent; border-radius:0;
+  background:transparent; color:#64748b; font:inherit; font-size:.95rem; font-weight:700; white-space:nowrap; cursor:pointer;
+}
+.admin-content .page-tabs button:hover { color:#1e293b; }
+.admin-content .page-tabs button:is([aria-pressed=true],[aria-selected=true]) { color:var(--admin-primary); border-bottom-color:var(--admin-primary); }
+
+.admin-content :is(.action-btn,.apply-btn) { border-radius:8px; font-size:.9rem; box-shadow:none; white-space:nowrap; }
+.admin-content :is(.action-btn,.apply-btn):hover { transform:none; box-shadow:none; }
+.admin-content :is(.action-btn,.apply-btn):disabled { opacity:.5; cursor:default; }
+.admin-content .action-btn { color:#334962; border-color:#ccd6e1; }
+.admin-content .action-btn:hover:enabled { background:#edf7f5; }
+.admin-content .action-btn.delete { color:#b3322b; }
+.admin-content .action-btn.delete:hover:enabled { background:#fdf0ef; }
+.admin-content .apply-btn { padding:9px 16px; }
+.admin-content .apply-btn:hover { background:#06634f; }
+.admin-content .apply-btn:focus-visible { box-shadow:0 0 0 3px #08796055; }
+.admin-content .sub-cat-btn { padding:6px 12px; border:1px solid #ccd6e1; border-radius:8px; background:white; color:#334962; font-size:.85rem; cursor:pointer; }
+.admin-content .sub-cat-btn.active { background:var(--admin-primary); border-color:var(--admin-primary); color:white; }
+
+/* 입력칸 높이는 어디서나 40px */
+.admin-content .admin-input-small { height:40px; padding:8px 12px; border-color:#ccd6e1; background-color:white; }
+
+/* 손님 화면과 같은 검색칸이라 관리자에서만 작게 */
+.admin-content .search-input { height:40px; padding:0 44px 0 38px; border:1px solid #ccd6e1; border-radius:8px; background:white; font-size:.95rem; }
+.admin-content .search-input:focus { border-color:var(--admin-primary); }
+.admin-content .search-input::placeholder { color:#75869a; }
+.admin-content .search-icon { left:12px; font-size:1rem; }
+.admin-content .admin-search-clear-btn { width:32px; height:32px; color:#64748b; font-size:1.4rem; }
+.admin-content .admin-search-clear-btn:hover { background:#edf1f5; }
+
+.admin-content .filter-bar { display:flex; flex-wrap:wrap; align-items:center; gap:12px; padding:14px; margin-bottom:16px; background:white; border:1px solid #dce3eb; border-radius:14px; }
+.admin-content .admin-stat-card { display:flex; align-items:center; gap:10px; padding:0; border:0; border-radius:0; background:none; box-shadow:none; color:#51657a; font-size:.9rem; }
+.admin-content .admin-stat-card:hover { transform:none; box-shadow:none; }
+.admin-content .admin-stat-card strong { font-size:1.25rem; color:#162d45; }
+
+/* 표: 폰에서는 index.css 가 카드로 바꾸므로 PC 만 */
+@media(min-width:768px) {
+  .admin-content :is(.action-btn,.apply-btn) { min-height:38px; }
+  .admin-content .admin-card { padding:16px; border:1px solid #dce3eb; border-radius:14px; background:white; box-shadow:none; }
+  .admin-content .admin-card.table-card { padding:0; border:0; background:none; border-radius:0; }
+  .admin-content :is(.admin-table,.premium-table) {
+    border:1px solid #bdcbd8; border-width:1px 0 0 1px; border-collapse:separate; border-spacing:0;
+    background:white; color:#20354a; font-variant-numeric:tabular-nums;
+  }
+  .admin-content :is(.admin-table,.premium-table) :is(th,td) {
+    padding:7px 10px; border:0; border-right:1px solid #d5dfe8; border-bottom:1px solid #d5dfe8; border-radius:0; font-size:14px;
+  }
+  .admin-content :is(.admin-table,.premium-table) th {
+    background:#e7eef5; color:#354c63; font-size:13px; font-weight:700; letter-spacing:0; text-transform:none; text-align:left; white-space:nowrap;
+  }
+  .admin-content .premium-table td { background:inherit; }
+  .admin-content .premium-table tbody tr { background:white; }
+  .admin-content .premium-table tbody tr:nth-child(even) { background:#f7f9fc; }
+  .admin-content .premium-table tbody tr:hover { background:#eaf4ff !important; transform:none; }
+  .admin-content .premium-table .num { text-align:right; }
+  .admin-content .order-actions button + button { margin-left:6px; }
+  .admin-content .premium-table :is(.order-actions,[data-label="주문 시간"]) { white-space:nowrap; width:1%; }
+  .admin-content .admin-table :is(.product-thumb,.no-image-placeholder) { width:48px !important; height:48px !important; border-radius:6px; box-shadow:none; }
 }

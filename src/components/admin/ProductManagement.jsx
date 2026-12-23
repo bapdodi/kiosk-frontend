@@ -498,57 +498,44 @@ const ProductManagement = () => {
     return (
         <div className="fade-in">
             <div className="admin-header-title">
-                <h2 style={{ fontSize: '1.8rem', fontWeight: 800 }}>📦 상품 통합 관리</h2>
-                <div style={{ display: 'flex', gap: '15px' }}>
+                <h2 className="page-title">상품 통합 관리</h2>
+                <div style={{ display: 'flex', gap: '8px' }}>
                     <div className="search-container" style={{ margin: 0, flex: '0 0 300px' }}>
                         <input
                             className="search-input"
-                            placeholder="초성 또는 상품명으로 검색해주셔요..."
+                            placeholder="초성 또는 상품명 검색"
                             value={searchQuery}
                             onChange={(e) => setSearchQuery(e.target.value)}
-                            style={{ padding: '10px 52px 10px 40px' }}
                         />
-                        <span className="search-icon" style={{ left: '15px' }}>🔍</span>
+                        <span className="search-icon">🔍</span>
                         <AdminSearchClearButton value={searchQuery} onClear={() => setSearchQuery('')} />
                     </div>
-                    <div style={{ display: 'flex', gap: '10px' }}>
-                        <button className="apply-btn" style={{ background: '#3b82f6' }} onClick={() => setIsBulkModalOpen(true)}>
-                            📸 이미지 일괄 매칭
+                    <div style={{ display: 'flex', gap: '8px' }}>
+                        <button className="action-btn" onClick={() => setIsBulkModalOpen(true)}>
+                            이미지 일괄 매칭
                         </button>
-                        <button className="apply-btn" style={{ background: '#2563eb' }} onClick={syncWithErp} disabled={isLoadingErpPreview}>
-                            {isLoadingErpPreview ? 'ERP 상품 불러오는 중…' : '🔄 ERP 상품 동기화'}
+                        <button className="action-btn" onClick={syncWithErp} disabled={isLoadingErpPreview}>
+                            {isLoadingErpPreview ? 'ERP 상품 불러오는 중…' : 'ERP 상품 동기화'}
                         </button>
-                        <button className="apply-btn" style={{ background: '#64748b' }} onClick={openTrash} disabled={isLoadingTrash}>
-                            {isLoadingTrash ? '불러오는 중…' : '🗑️ 휴지통'}
+                        <button className="action-btn" onClick={openTrash} disabled={isLoadingTrash}>
+                            {isLoadingTrash ? '불러오는 중…' : '휴지통'}
                         </button>
                         {selectedProducts.length > 0 && (
-                            <button className="apply-btn" style={{ background: '#ef4444' }} onClick={deleteSelectedProducts}>
-                                🗑️ 선택 삭제 ({selectedProducts.length})
+                            <button className="action-btn delete" onClick={deleteSelectedProducts}>
+                                선택 삭제 ({selectedProducts.length})
                             </button>
                         )}
                     </div>
                 </div>
             </div>
 
-            <div style={{ marginBottom: '25px' }}>
-                <div style={{ display: 'flex', gap: '8px', marginBottom: '12px', overflowX: 'auto', paddingBottom: '5px' }}>
+            <div>
+                <div className="page-tabs" role="group" aria-label="대분류">
                     <button
-                        className={`action-btn ${!activeMainCat ? 'active' : ''}`}
+                        aria-pressed={!activeMainCat}
                         onClick={() => {
                             setActiveMainCat(null);
                             setActiveSubCat('all');
-                        }}
-                        style={{
-                            borderRadius: '100px',
-                            padding: '8px 18px',
-                            background: !activeMainCat ? 'var(--admin-primary)' : '#f1f5f9',
-                            color: !activeMainCat ? 'white' : '#64748b',
-                            border: 'none',
-                            fontWeight: 600,
-                            fontSize: '0.9rem',
-                            // 가로 스크롤 줄이라 줄어들지 않게 한다. 안 그러면 탭이 한 글자씩 세로로 접힌다.
-                            flexShrink: 0,
-                            whiteSpace: 'nowrap'
                         }}
                     >
                         전체 상품
@@ -556,21 +543,10 @@ const ProductManagement = () => {
                     {mainCategories.map(cat => (
                         <button
                             key={cat.id}
-                            className={`action-btn ${activeMainCat === cat.id ? 'active' : ''}`}
+                            aria-pressed={activeMainCat === cat.id}
                             onClick={() => {
                                 setActiveMainCat(cat.id);
                                 setActiveSubCat('all');
-                            }}
-                            style={{
-                                borderRadius: '100px',
-                                padding: '8px 18px',
-                                background: activeMainCat === cat.id ? 'var(--admin-primary)' : '#f1f5f9',
-                                color: activeMainCat === cat.id ? 'white' : '#64748b',
-                                border: 'none',
-                                fontWeight: 600,
-                                fontSize: '0.9rem',
-                                flexShrink: 0,
-                                whiteSpace: 'nowrap'
                             }}
                         >
                             {cat.name}
@@ -579,20 +555,11 @@ const ProductManagement = () => {
                 </div>
 
                 {activeMainCat && subCategories[activeMainCat] && (
-                    <div style={{ display: 'flex', gap: '6px', marginBottom: '10px', flexWrap: 'wrap' }}>
+                    <div style={{ display: 'flex', gap: '6px', marginBottom: '16px', flexWrap: 'wrap' }}>
                         <button
                             className={`sub-cat-btn ${activeSubCat === 'all' ? 'active' : ''}`}
                             onClick={() => {
                                 setActiveSubCat('all');
-                            }}
-                            style={{
-                                padding: '5px 12px',
-                                borderRadius: '8px',
-                                fontSize: '0.8rem',
-                                background: activeSubCat === 'all' ? '#1e293b' : 'white',
-                                color: activeSubCat === 'all' ? 'white' : '#64748b',
-                                border: '1px solid #e2e8f0',
-                                cursor: 'pointer'
                             }}
                         >
                             전체 중분류
@@ -604,15 +571,6 @@ const ProductManagement = () => {
                                 onClick={() => {
                                     setActiveSubCat(sub.id);
                                 }}
-                                style={{
-                                    padding: '5px 12px',
-                                    borderRadius: '8px',
-                                    fontSize: '0.8rem',
-                                    background: activeSubCat === sub.id ? '#1e293b' : 'white',
-                                    color: activeSubCat === sub.id ? 'white' : '#64748b',
-                                    border: '1px solid #e2e8f0',
-                                    cursor: 'pointer'
-                                }}
                             >
                                 {sub.name}
                             </button>
@@ -621,7 +579,7 @@ const ProductManagement = () => {
                 )}
             </div>
 
-            <div className="admin-card">
+            <div className="admin-card table-card">
                 <table className="admin-table">
                     <thead>
                         <tr>
@@ -674,8 +632,8 @@ const ProductManagement = () => {
                                 style={{
                                     cursor: 'grab',
                                     opacity: draggedId === p.id ? 0.4 : 1,
-                                    background: dragOverProductId === p.id ? '#f0fdf4' : 'transparent',
-                                    border: dragOverProductId === p.id ? '2px dashed #22c55e' : 'none',
+                                    background: dragOverProductId === p.id ? '#f0fdf4' : undefined,
+                                    outline: dragOverProductId === p.id ? '2px dashed #22c55e' : undefined,
                                     transition: 'all 0.2s ease'
                                 }}
                             >
@@ -733,13 +691,13 @@ const ProductManagement = () => {
                                             <div style={{ display: 'flex', gap: '4px' }}>
                                                 <button
                                                     onClick={() => saveCategoryUpdate(p)}
-                                                    style={{ padding: '2px 8px', fontSize: '0.7rem', background: '#1e293b', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer' }}
+                                                    className="apply-btn" style={{ minHeight: 0, padding: '4px 10px', fontSize: '0.8rem' }}
                                                 >
                                                     저장
                                                 </button>
                                                 <button
                                                     onClick={() => setEditingCatId(null)}
-                                                    style={{ padding: '2px 8px', fontSize: '0.7rem', background: '#f1f5f9', color: '#64748b', border: 'none', borderRadius: '4px', cursor: 'pointer' }}
+                                                    className="action-btn" style={{ minHeight: 0, padding: '4px 10px', fontSize: '0.8rem' }}
                                                 >
                                                     취소
                                                 </button>
@@ -779,21 +737,21 @@ const ProductManagement = () => {
                                     </div>
                                 </td>
                                 <td data-label="순서" style={{ textAlign: 'center' }}>
-                                    <div style={{ display: 'flex', gap: '8px', justifyContent: 'center' }}>
+                                    <div style={{ display: 'flex', gap: '4px', justifyContent: 'center' }}>
                                         <button
                                             onClick={() => moveProduct(p.id, 'up')}
-                                            style={{ padding: '6px 8px', background: '#f1f5f9', color: '#64748b', border: '1px solid #cbd5e1', borderRadius: '6px', cursor: 'pointer', fontSize: '0.8rem' }}
+                                            className="action-btn" style={{ padding: '6px 8px', fontSize: '0.8rem' }}
                                         >▲</button>
                                         <button
                                             onClick={() => moveProduct(p.id, 'down')}
-                                            style={{ padding: '6px 8px', background: '#f1f5f9', color: '#64748b', border: '1px solid #cbd5e1', borderRadius: '6px', cursor: 'pointer', fontSize: '0.8rem' }}
+                                            className="action-btn" style={{ padding: '6px 8px', fontSize: '0.8rem' }}
                                         >▼</button>
                                     </div>
                                 </td>
                                 <td data-label="관리" style={{ textAlign: 'right' }}>
                                     <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
-                                        <button className="action-btn" style={{ whiteSpace: 'nowrap' }} onClick={() => handleEditNavigate(p.id)}>수정</button>
-                                        <button className="action-btn" style={{ color: '#ef4444', whiteSpace: 'nowrap' }} onClick={() => deleteProduct(p)}>휴지통</button>
+                                        <button className="action-btn" onClick={() => handleEditNavigate(p.id)}>수정</button>
+                                        <button className="action-btn delete" onClick={() => deleteProduct(p)}>휴지통</button>
                                     </div>
                                 </td>
                             </tr>
@@ -824,7 +782,7 @@ const ProductManagement = () => {
                     <div className="modal-content" onClick={event => event.stopPropagation()} style={{ maxWidth: '760px', width: '92%', maxHeight: '82vh', display: 'flex', flexDirection: 'column' }}>
                         <div style={{ padding: '20px', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                             <div>
-                                <h3 style={{ margin: 0, fontSize: '1.2rem' }}>🗑️ 상품 휴지통</h3>
+                                <h3 style={{ margin: 0, fontSize: '1.2rem' }}>상품 휴지통</h3>
                                 <p style={{ margin: '7px 0 0', color: '#64748b', fontSize: '0.9rem' }}>상품 ID, 사진, 카테고리와 옵션을 그대로 복원합니다. 자동으로 지워지지 않습니다.</p>
                             </div>
                             <button className="action-btn" onClick={closeTrash}>닫기</button>
@@ -846,14 +804,14 @@ const ProductManagement = () => {
                                             {isErpProduct(product) ? ' · ERP 연동' : ''}
                                         </div>
                                     </div>
-                                    <button className="action-btn" style={{ color: '#2563eb' }} onClick={() => restoreProduct(product)}>복원</button>
+                                    <button className="action-btn" onClick={() => restoreProduct(product)}>복원</button>
                                 </div>
                             ))}
 
                             {trashOptions.length > 0 && (
                                 <div style={{ marginTop: '18px' }}>
                                     <div style={{ padding: '10px 4px', borderTop: '2px solid #e2e8f0', fontWeight: 700 }}>
-                                        📐 숨겨진 규격 <span style={{ color: '#94a3b8', fontWeight: 400, fontSize: '0.85rem' }}>({trashOptions.length}개)</span>
+                                        숨겨진 규격 <span style={{ color: '#94a3b8', fontWeight: 400, fontSize: '0.85rem' }}>({trashOptions.length}개)</span>
                                     </div>
                                     <p style={{ margin: '0 4px 8px', color: '#64748b', fontSize: '0.82rem' }}>
                                         상품은 그대로지만 규격만 숨겨진 항목입니다. 복원하면 키오스크에 다시 나타납니다.
@@ -869,7 +827,7 @@ const ProductManagement = () => {
                                                     {option.priceC != null ? ` · ${option.priceC.toLocaleString()}원` : ''}
                                                 </div>
                                             </div>
-                                            <button className="action-btn" style={{ color: '#2563eb' }} onClick={() => restoreOption(option)}>복원</button>
+                                            <button className="action-btn" onClick={() => restoreOption(option)}>복원</button>
                                         </div>
                                     ))}
                                 </div>
@@ -915,7 +873,7 @@ const ProductManagement = () => {
                         </div>
                         <div style={{ padding: '16px 20px', borderTop: '1px solid #e2e8f0', display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
                             <button className="action-btn" onClick={() => setErpPreviews(null)} disabled={isApplyingErpSync}>취소</button>
-                            <button className="apply-btn" style={{ background: '#16a34a' }} onClick={applySelectedErpSync} disabled={isApplyingErpSync || selectedErpKeys.length === 0}>
+                            <button className="apply-btn" onClick={applySelectedErpSync} disabled={isApplyingErpSync || selectedErpKeys.length === 0}>
                                 {isApplyingErpSync ? '동기화 중…' : `선택 동기화 (${selectedErpKeys.length})`}
                             </button>
                         </div>
