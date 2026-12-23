@@ -1514,15 +1514,21 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
                         </div>
                         {assign && (() => {
                             const kw = assign.query.trim();
-                            const mine = new Map();   // 구매처 코드 → 선택한 품목 중 그 구매처로 수동 지정된 개수
+                            const linked = new Map(); // 구매처 코드 → 선택한 품목 중 연결된 것(매입 이력 + 수동 지정)
+                            const manual = new Set(); // 그중 수동 지정이 있어 여기서 해제할 수 있는 구매처
                             const picked = new Set(assign.codes.map(String));
                             for (const row of Array.isArray(purchases) ? purchases : []) {
-                                if (row.purchased != null || !picked.has(String(row.itemCode))) continue;
-                                mine.set(String(row.vendorCode), (mine.get(String(row.vendorCode)) || 0) + 1);
+                                if (!picked.has(String(row.itemCode))) continue;
+                                const code = String(row.vendorCode);
+                                if (!linked.has(code)) linked.set(code, { CODE: row.vendorCode, NAME: row.vendorName || code, items: new Set() });
+                                linked.get(code).items.add(String(row.itemCode));
+                                if (row.purchased == null) manual.add(code);
                             }
                             const total = assign.codes.length;
-                            const count = v => mine.get(String(v.CODE)) || 0;
-                            const list = vendors.filter(v => !kw || matchesSearchText(v.NAME, kw) || String(v.CODE).includes(kw))
+                            const count = v => linked.get(String(v.CODE))?.items.size || 0;
+                            // 매입 이력은 있지만 매입처 목록(DANGA=1)에 없는 거래처도 보여 준다.
+                            const known = new Set(vendors.map(v => String(v.CODE)));
+                            const list = [...vendors, ...[...linked.values()].filter(v => !known.has(String(v.CODE)))].filter(v => !kw || matchesSearchText(v.NAME, kw) || String(v.CODE).includes(kw))
                                 .sort((a, b) => (count(b) > 0) - (count(a) > 0)); // 지정된 구매처를 맨 위로(안정 정렬이라 나머지는 이름순 유지)
                             return <div role="dialog" aria-modal="true" aria-label="구매처 지정" className="assign-backdrop"
                                 style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,.5)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
@@ -1530,20 +1536,21 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
                                 <div style={{ background: '#fff', borderRadius: 12, padding: 20, width: 'min(420px, 92vw)', maxHeight: '80vh', display: 'flex', flexDirection: 'column', gap: 10 }}
                                     onClick={e => e.stopPropagation()}>
                                     <b>{total}개 품목의 구매처 지정</b>
-                                    <small style={{ color: '#64748b' }}>구매처를 누르면 지정, 다시 누르면 해제됩니다. 여러 곳을 지정할 수 있습니다.</small>
+                                    <small style={{ color: '#64748b' }}>구매처를 누르면 지정, 다시 누르면 해제됩니다. 여러 곳을 지정할 수 있습니다. 매입 이력으로 연결된 곳은 해제할 수 없습니다.</small>
                                     <input className="admin-input-small" autoFocus placeholder="구매처 이름 또는 코드 검색" value={assign.query}
                                         onChange={e => setAssign({ ...assign, query: e.target.value })} />
                                     <div style={{ overflowY: 'auto', flex: 1, border: '1px solid #e2e8f0', borderRadius: 8 }}>
                                         {list.length === 0 && <p style={{ margin: 12, color: '#94a3b8' }}>일치하는 구매처가 없습니다.</p>}
                                         {list.map(v => {
                                             const n = count(v);
-                                            return <button key={v.CODE} type="button" aria-pressed={n === total} disabled={assign.busy}
+                                            const auto = n > 0 && !manual.has(String(v.CODE)); // 매입 전표로만 연결됨
+                                            return <button key={v.CODE} type="button" aria-pressed={n === total} disabled={assign.busy || (auto && n === total)}
                                                 onClick={() => toggleSupplier(v, n < total)}
                                                 style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%', textAlign: 'left', padding: '10px 12px', border: 'none',
-                                                    borderBottom: '1px solid #f1f5f9', cursor: 'pointer', fontWeight: n ? 700 : 400,
+                                                    borderBottom: '1px solid #f1f5f9', cursor: auto && n === total ? 'default' : 'pointer', color: '#0f172a', fontWeight: n ? 700 : 400,
                                                     background: n === total ? '#dcfce7' : n ? '#fef9c3' : 'none' }}>
                                                 <span>{v.NAME} <small style={{ color: '#94a3b8', fontWeight: 400 }}>{v.CODE}</small></span>
-                                                {n > 0 && <small style={{ color: n === total ? '#166534' : '#92400e' }}>{n === total ? '✓ 지정됨' : `일부 ${n}/${total}`}</small>}
+                                                {n > 0 && <small style={{ color: n === total ? '#166534' : '#92400e' }}>{n === total ? (auto ? '✓ 매입 이력' : '✓ 지정됨') : `일부 ${n}/${total}`}</small>}
                                             </button>;
                                         })}
                                     </div>
