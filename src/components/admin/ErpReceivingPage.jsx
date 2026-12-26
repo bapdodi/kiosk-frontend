@@ -1637,7 +1637,8 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
                                 <StockSheet key={JSON.stringify([supplierCode,q,stockLowOnly,supplierRev])} items={filtered} supplier={supplier}
                                     title={supplierCode === NO_SUPPLIER ? '구매처 없음' : undefined}
                                     onAssign={codes => setAssign({ codes, query: '' })}
-                                    onOrder={items => orderFromStock(items, supplier)} />
+                                    onOrder={items => orderFromStock(items, supplier)}
+                                    onRecent={item => item?.CODE != null && showRecent(item.CODE, item.ITEM || '(품명 없음)', item.GYU)} />
                             )}
                             </div>
                         </div>
@@ -1946,30 +1947,15 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
                                     </tr></thead>
                                     <tbody>{(historyDetail.lines || []).map((line, i) => (
                                         <tr key={`${line.editNo}-${line.itemCode}`}
-                                            onClick={() => {
-                                                if (!line.itemCode || window.getSelection()?.toString()) return;
+                                            onDoubleClick={() => {
+                                                if (!line.itemCode) return;
+                                                window.getSelection()?.removeAllRanges();
                                                 showRecent(line.itemCode, line.itemName, line.gyu);
                                             }}
                                             style={line.itemCode ? { cursor: 'pointer' } : undefined}
-                                            title={line.itemCode ? '눌러서 최근 거래 기록 보기' : undefined}>
+                                            title={line.itemCode ? '더블클릭해서 최근 거래 기록 보기' : undefined}>
                                             <td data-label="No">{line.editNo || i + 1}</td>
-                                            <td data-label="품명">
-                                                {line.itemCode ? (
-                                                    <button
-                                                        type="button"
-                                                        onClick={e => {
-                                                            e.stopPropagation();
-                                                            showRecent(line.itemCode, line.itemName, line.gyu);
-                                                        }}
-                                                        style={{
-                                                            border: 'none', background: 'transparent', padding: 0, cursor: 'pointer',
-                                                            color: '#076b58', font: 'inherit', fontWeight: 600, textAlign: 'left',
-                                                            textDecoration: 'underline', textUnderlineOffset: '3px',
-                                                        }}>
-                                                        {line.itemName}
-                                                    </button>
-                                                ) : line.itemName}
-                                            </td>
+                                            <td data-label="품명">{line.itemName}</td>
                                             <td data-label="규격">{line.gyu}</td><td data-label="단위">{line.danwi}</td>
                                             <td data-label="수량" style={{ textAlign: 'right' }}>{won(line.ea)}</td>
                                             <td data-label="단가" style={{ textAlign: 'right' }}>{won(line.price)}</td>
@@ -1981,7 +1967,7 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
                                 </table></div>
                             </div>
                             <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '16px', alignItems: 'center' }}>
-                                <span style={{ color: '#64748b' }}>품목 {historyDetail.lines?.length || 0}건 · 품목을 누르면 최근 거래 기록을 볼 수 있습니다</span>
+                                <span style={{ color: '#64748b' }}>품목 {historyDetail.lines?.length || 0}건 · 품목 줄을 더블클릭하면 최근 거래 기록을 볼 수 있습니다</span>
                                 <strong style={{ fontSize: '1.12rem' }}>
                                     공급가 {won(historyDetail.totalAmount)}원 · 부가세 {won(historyDetail.totalVat)}원 · 합계 {won(Number(historyDetail.totalAmount || 0) + Number(historyDetail.totalVat || 0))}원
                                 </strong>

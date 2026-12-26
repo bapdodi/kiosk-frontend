@@ -3,7 +3,7 @@ import { useRef, useState } from 'react';
 const format = value => value == null ? '—' : value.toLocaleString('ko-KR');
 const compare = new Intl.Collator('ko', { numeric: true });
 
-export default function StockSheet({ items, supplier, title, onAssign, onOrder }) {
+export default function StockSheet({ items, supplier, title, onAssign, onOrder, onRecent }) {
   const [sort, setSort] = useState(null);
   const [limit, setLimit] = useState(200);
   const [notice, setNotice] = useState('');
@@ -93,7 +93,7 @@ th{background:#eee}thead{display:table-header-group}tr{break-inside:avoid}td.n{t
   return <>
     <div className="sheet-tools">
       <b>{title || supplier?.name || '전체 품목'} · {format(items.length)}종</b>
-      <small role="status">{notice || '열 제목으로 정렬 · 드래그 후 Ctrl+C'}</small>
+      <small role="status">{notice || (onRecent ? '열 제목으로 정렬 · 드래그 후 Ctrl+C · 줄 더블클릭 시 최근 거래' : '열 제목으로 정렬 · 드래그 후 Ctrl+C')}</small>
       {onOrder && <button className="primary" disabled={!checked.size} onClick={() => onOrder(rows.filter(item => checked.has(item.CODE)))}>발주 ({checked.size})</button>}
       <button disabled={!selection} onClick={() => copy(false)}>선택 복사</button>
       <button onClick={() => copy(true)}>전체 복사</button>
@@ -138,7 +138,8 @@ th{background:#eee}thead{display:table-header-group}tr{break-inside:avoid}td.n{t
                 dragging.current = true;
                 select(r,c,e.shiftKey);
               }}
-              onMouseEnter={e => { if (dragging.current && e.buttons === 1) select(r,c,true); }}>
+              onMouseEnter={e => { if (dragging.current && e.buttons === 1) select(r,c,true); }}
+              onDoubleClick={() => onRecent?.(item)}>
               {format(v)}
             </td>;
           })}
