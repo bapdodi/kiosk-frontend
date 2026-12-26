@@ -9,7 +9,31 @@ import AdminSearchClearButton from './AdminSearchClearButton';
 // 거래명세서 올리기: 서버(ErpStatementService)가 읽은 거래처·품목 줄로 격자를 채운다.
 // 품목이 미정인 줄은 노란색이고, 사람이 고른 뒤 기존 미리보기 → 저장 흐름을 그대로 탄다.
 // TODO: 원본 PDF 를 옆에 띄워 대조하게 하고, 명세서 합계와 다르면 빨간색으로 보여 준다.
-const KIND_LABELS = { 3: '매출', 4: '매입', 13: '발주' };
+const KIND_LABELS = { 1: '현금매출', 2: '현금매입', 3: '매출', 4: '매입', 10: '재고조정', 13: '발주', 14: '견적' };
+const KIND_BADGE_STYLES = {
+    1: { background: '#fee2e2', color: '#991b1b' },
+    2: { background: '#dcfce7', color: '#166534' },
+    3: { background: '#fee2e2', color: '#b91c1c' },
+    4: { background: '#dcfce7', color: '#166534' },
+    10: { background: '#fef3c7', color: '#92400e' },
+    13: { background: '#dbeafe', color: '#1d4ed8' },
+    14: { background: '#f1f5f9', color: '#475569' },
+};
+const RECENT_FILTERS = [
+    { key: 'all', label: '전체' },
+    { key: 'in', label: '매입' },
+    { key: 'out', label: '매출' },
+    { key: 'order', label: '발주' },
+    { key: 'etc', label: '기타' },
+];
+const matchesRecentFilter = (kind, filter) => {
+    const k = Number(kind);
+    if (filter === 'in') return k === 2 || k === 4;
+    if (filter === 'out') return k === 1 || k === 3;
+    if (filter === 'order') return k === 13;
+    if (filter === 'etc') return ![1, 2, 3, 4, 13].includes(k);
+    return true;
+};
 
 const won = (n) => Number(n || 0).toLocaleString('ko-KR');
 
@@ -301,7 +325,8 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
     const [historyTo, setHistoryTo] = useState(todayInput());
     const [historyQuery, setHistoryQuery] = useState('');
     const [historyDetail, setHistoryDetail] = useState(null);
-    const [recent, setRecent] = useState(null);      // { code, name, rows }
+    const [recent, setRecent] = useState(null);      // { code, name, gyu, loading, error, rows }
+    const [recentFilter, setRecentFilter] = useState('all');
     const [busy, setBusy] = useState('');            // '' | 'searching' | 'previewing' | 'saving' | 'cancelling'
     const [error, setError] = useState('');
     const [saved, setSaved] = useState(null);
@@ -311,6 +336,7 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
     const requestIdRef = useRef(newRequestId());
     const statementInputRef = useRef(null);
     const searchSeqRef = useRef(0);
+    const recentSeqRef = useRef(0);
     const cellRefs = useRef({});
     const resultRefs = useRef({});
     const resultListRef = useRef(null);
@@ -902,12 +928,24 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
     };
 
     const cancel = async (row) => {
-        if (!window.confirm(`${row.erpDate} 전표 ${row.voucherNo}번(${row.lineCount}줄)을 ERP 에서 삭제합니다. 진행할까요?`)) return;
+        const expectedLines = Number(row.lineCount ?? row.lines?.length ?? 0);
+        const expectedAmount = Number(row.totalAmount ?? 0);
+        if (!window.confirm(`${row.erpDate} ${row.vendorName || ''} ${noun} 전표 ${row.voucherNo}번(${expectedLines}줄, ${won(expectedAmount)}원)을 ERP에서 삭제합니다. 진행할까요?`)) return;
         setBusy('cancelling'); setError('');
         try {
-            await post(isOrder
-                ? `/api/erp-receiving/admin/orders/${encodeURIComponent(row.orderRequestId)}/cancel`
-                : `/api/erp-receiving/admin/vouchers/${row.id}/cancel`, {});
+            await post('/api/erp-receiving/admin/history/delete', {
+                date: row.erpDate,
+                voucherNo: Number(row.voucherNo),
+                vendorCode: Number(row.vendorCode),
+                kind,
+                expectedLines,
+                expectedAmount,
+            });
+            if (historyDetail && historyDetail.erpDate === row.erpDate
+                    && Number(historyDetail.voucherNo) === Number(row.voucherNo)
+                    && Number(historyDetail.vendorCode) === Number(row.vendorCode)) {
+                setHistoryDetail(null);
+            }
             loadHistory();
         } catch (e) {
             setError(e.message);
@@ -916,14 +954,43 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
         }
     };
 
-    const showRecent = async (code, name) => {
-        setError('');
+    const closeRecent = useCallback(() => {
+        recentSeqRef.current += 1;
+        setRecent(null);
+    }, []);
+
+    useEffect(() => {
+        if (!recent && !historyDetail) return;
+        const onKeyDown = (e) => {
+            if (e.key !== 'Escape') return;
+            if (recent) closeRecent();
+            else if (historyDetail) setHistoryDetail(null);
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, [recent, historyDetail, closeRecent]);
+
+    const showRecent = async (code, name, gyu = '') => {
+        const seq = ++recentSeqRef.current;
+        setRecentFilter('all');
+        setRecent({ code, name, gyu: String(gyu || '').trim(), loading: true, error: '', rows: [] });
         try {
-            const res = await fetch(`/api/erp-receiving/admin/items/${code}/recent`);
-            if (!res.ok) return setError(await readError(res));
-            setRecent({ code, name, rows: await res.json() });
+            const res = await fetch(`/api/erp-receiving/admin/items/${code}/recent?limit=50`);
+            if (!res.ok) {
+                const msg = await readError(res);
+                if (seq === recentSeqRef.current) {
+                    setRecent(prev => prev ? { ...prev, loading: false, error: msg } : prev);
+                }
+                return;
+            }
+            const rows = await res.json();
+            if (seq === recentSeqRef.current) {
+                setRecent(prev => prev ? { ...prev, loading: false, rows } : prev);
+            }
         } catch (e) {
-            setError(describeError(e, '최근 거래를 불러오지 못했습니다.'));
+            if (seq === recentSeqRef.current) {
+                setRecent(prev => prev ? { ...prev, loading: false, error: describeError(e, '최근 거래를 불러오지 못했습니다.') } : prev);
+            }
         }
     };
 
@@ -1364,7 +1431,7 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
                                             <td style={{ ...gridCell, textAlign: 'center', borderRight: 'none' }}>
                                                 {r.itemCode && (
                                                     <button
-                                                        onClick={() => showRecent(r.itemCode, r.itemName)}
+                                                        onClick={() => showRecent(r.itemCode, r.itemName, r.gyu)}
                                                         title="이 품목의 최근 거래"
                                                         style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: '#94a3b8', fontSize: '0.95rem' }}>
                                                         ⓘ
@@ -1451,8 +1518,7 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
                             </div>
                             <div className="admin-section-body">
                                 <p style={{ color: '#64748b', fontSize: '0.85rem', margin: '0 0 12px', lineHeight: 1.7 }}>
-                                    {preview.ilTable} · {preview.dDate} · 전표번호 {preview.dNo} · {isOrder ? '발주(KIND 13)' : '매입(KIND 4)'}<br />
-                                    매입처 {preview.vendorName || preview.vendorCode} · 추적태그 <code>{preview.tag}</code>
+                                    {preview.dDate} · 전표번호 {preview.dNo} · {isOrder ? '발주' : '매입'} · 매입처 {preview.vendorName || '-'}
                                     {isOrder
                                         ? <><br />발주는 재고를 바꾸지 않습니다 — 물건이 들어와 입고 처리할 때 반영됩니다.</>
                                         : preview.stockMode === 'NONE' && <><br />현재고(JEGO)는 건드리지 않습니다 — 경영박사가 자기 규칙대로 반영합니다.</>}
@@ -1779,59 +1845,51 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
                             <p style={{ color: '#94a3b8', margin: 0, textAlign: 'center', padding: '24px 0' }}>
                                 선택한 기간에 {noun} 기록이 없습니다.
                             </p>
-                        ) : (
-                            <div className="ledger-scroll"><table className="erp-sheet freeze-3">
-                                <thead>
-                                    <tr>
-                                        <th>일자</th><th>전표</th><th>매입처</th><th>품목</th>
-                                        <th style={{ textAlign: 'right' }}>금액</th>
-                                        <th>등록</th><th>상태</th><th style={{ width: '80px' }}></th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    {history.map(row => (
-                                        <tr key={`${row.erpDate}-${row.voucherNo}-${row.vendorCode}`}
-                                            onClick={() => showHistoryDetail(row)}
-                                            style={{ cursor: 'pointer' }} title="눌러서 전표 상세 보기">
-                                            <td data-label="일자">{row.erpDate}</td>
-                                            <td data-label="전표" style={{ fontFamily: 'monospace', color: '#64748b' }}>No. {row.voucherNo}</td>
-                                            <td data-label="매입처">{row.vendorName || row.vendorCode}</td>
-                                            <td data-label="품목">
-                                                <div style={{ fontSize: '0.88rem' }}>
-                                                    {row.firstItem || '-'}
-                                                    {Number(row.lineCount) > 1 && (
-                                                        <span style={{ color: '#94a3b8', fontSize: '0.82rem' }}>
-                                                            {' '}외 {Number(row.lineCount) - 1}건
-                                                        </span>
-                                                    )}
-                                                </div>
-                                            </td>
-                                            <td data-label="금액" style={{ textAlign: 'right' }}>{won(row.totalAmount)}</td>
-                                            <td data-label="등록" style={{ color: '#64748b', fontSize: '0.85rem' }}>
-                                                경영박사<br />
-                                                <span style={{ color: '#94a3b8' }}>{(isOrder ? row.orderRequestId : row.localLogId) ? '이 화면에서 등록' : 'ERP 전표'}</span>
-                                            </td>
-                                            <td data-label="상태">
-                                                <span style={{
-                                                    fontSize: '0.8rem', fontWeight: 700, padding: '3px 9px', borderRadius: '999px',
-                                                    background: row.status === 'CANCELLED' ? '#fee2e2' : '#dcfce7',
-                                                    color: row.status === 'CANCELLED' ? '#b91c1c' : '#166534',
-                                                }}>
-                                                    기록됨
-                                                </span>
-                                            </td>
-                                            <td data-label="작업" style={{ textAlign: 'right' }}>
-                                                {(isOrder ? row.orderRequestId : row.localLogId) && (
-                                                    <button className="action-btn delete" onClick={e => { e.stopPropagation(); cancel({ ...row, id: row.localLogId }); }} disabled={!!busy || !writeEnabled}>
-                                                        취소
-                                                    </button>
-                                                )}
-                                            </td>
+                        ) : (() => {
+                            const hasCancelable = history.some(row => row.cancellable);
+                            return (
+                                <div className="ledger-scroll"><table className="erp-sheet freeze-3">
+                                    <thead>
+                                        <tr>
+                                            <th>일자</th><th>전표</th><th>매입처</th><th>품목</th>
+                                            <th style={{ textAlign: 'right' }}>금액</th>
+                                            {hasCancelable && <th style={{ width: '80px' }}></th>}
                                         </tr>
-                                    ))}
-                                </tbody>
-                            </table></div>
-                        )}
+                                    </thead>
+                                    <tbody>
+                                        {history.map(row => (
+                                            <tr key={`${row.erpDate}-${row.voucherNo}-${row.vendorCode}`}
+                                                onClick={() => showHistoryDetail(row)}
+                                                style={{ cursor: 'pointer' }} title="눌러서 전표 상세 보기">
+                                                <td data-label="일자">{row.erpDate}</td>
+                                                <td data-label="전표" style={{ fontFamily: 'monospace', color: '#64748b' }}>No. {row.voucherNo}</td>
+                                                <td data-label="매입처">{row.vendorName || '-'}</td>
+                                                <td data-label="품목">
+                                                    <div style={{ fontSize: '0.88rem' }}>
+                                                        {row.firstItem || '-'}
+                                                        {Number(row.lineCount) > 1 && (
+                                                            <span style={{ color: '#94a3b8', fontSize: '0.82rem' }}>
+                                                                {' '}외 {Number(row.lineCount) - 1}건
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                </td>
+                                                <td data-label="금액" style={{ textAlign: 'right' }}>{won(row.totalAmount)}</td>
+                                                {hasCancelable && (
+                                                    <td data-label="작업" style={{ textAlign: 'right' }}>
+                                                        {row.cancellable && (
+                                                            <button className="action-btn delete" onClick={e => { e.stopPropagation(); cancel(row); }} disabled={!!busy || !writeEnabled}>
+                                                                삭제
+                                                            </button>
+                                                        )}
+                                                    </td>
+                                                )}
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table></div>
+                            );
+                        })()}
                     </div>
                 </section>
             )}
@@ -1845,7 +1903,7 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
                         <div style={{ position: 'sticky', top: 0, zIndex: 2, display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '18px 22px', background: '#334155', color: '#fff' }}>
                             <div>
                                 <strong style={{ fontSize: '1.18rem' }}>{historyDetail.erpDate} {noun} 전표</strong>
-                                <span style={{ marginLeft: '12px', color: '#cbd5e1' }}>{historyDetail.ilTable} · No {historyDetail.voucherNo}</span>
+                                <span style={{ marginLeft: '12px', color: '#cbd5e1' }}>No. {historyDetail.voucherNo}</span>
                             </div>
                             <div style={{ display: 'flex', gap: '8px' }}>
                                 {isOrder && (
@@ -1854,16 +1912,19 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
                                         voucherNo: historyDetail.voucherNo, lines: historyDetail.lines,
                                     })}>발주서 인쇄</button>
                                 )}
+                                {historyDetail.cancellable && (
+                                    <button className="action-btn delete" disabled={!!busy || !writeEnabled}
+                                        onClick={() => cancel(historyDetail)}>전표 삭제</button>
+                                )}
                                 <button className="action-btn" onClick={() => setHistoryDetail(null)}>닫기</button>
                             </div>
                         </div>
                         <div style={{ padding: '20px 22px' }}>
                             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '10px', marginBottom: '18px' }}>
                                 {[
-                                    ['매입처', historyDetail.vendorName || historyDetail.vendorCode],
+                                    ['매입처', historyDetail.vendorName || '-'],
                                     ['구분', isOrder ? '발주' : '매입(입고)'],
                                     ['전표번호', historyDetail.voucherNo],
-                                    ['상태', 'ERP 기록됨'],
                                 ].map(([label, value]) => (
                                     <div key={label} style={{ padding: '12px 14px', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px' }}>
                                         <div style={{ color: '#64748b', fontSize: '0.8rem', marginBottom: '4px' }}>{label}</div>
@@ -1879,8 +1940,32 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
                                         <th style={{ textAlign: 'right' }}>공급가</th><th style={{ textAlign: 'right' }}>부가세</th><th>적요</th>
                                     </tr></thead>
                                     <tbody>{(historyDetail.lines || []).map((line, i) => (
-                                        <tr key={`${line.editNo}-${line.itemCode}`}>
-                                            <td data-label="No">{line.editNo || i + 1}</td><td data-label="품명">{line.itemName}</td><td data-label="규격">{line.gyu}</td><td data-label="단위">{line.danwi}</td>
+                                        <tr key={`${line.editNo}-${line.itemCode}`}
+                                            onClick={() => {
+                                                if (!line.itemCode || window.getSelection()?.toString()) return;
+                                                showRecent(line.itemCode, line.itemName, line.gyu);
+                                            }}
+                                            style={line.itemCode ? { cursor: 'pointer' } : undefined}
+                                            title={line.itemCode ? '눌러서 최근 거래 기록 보기' : undefined}>
+                                            <td data-label="No">{line.editNo || i + 1}</td>
+                                            <td data-label="품명">
+                                                {line.itemCode ? (
+                                                    <button
+                                                        type="button"
+                                                        onClick={e => {
+                                                            e.stopPropagation();
+                                                            showRecent(line.itemCode, line.itemName, line.gyu);
+                                                        }}
+                                                        style={{
+                                                            border: 'none', background: 'transparent', padding: 0, cursor: 'pointer',
+                                                            color: '#076b58', font: 'inherit', fontWeight: 600, textAlign: 'left',
+                                                            textDecoration: 'underline', textUnderlineOffset: '3px',
+                                                        }}>
+                                                        {line.itemName}
+                                                    </button>
+                                                ) : line.itemName}
+                                            </td>
+                                            <td data-label="규격">{line.gyu}</td><td data-label="단위">{line.danwi}</td>
                                             <td data-label="수량" style={{ textAlign: 'right' }}>{won(line.ea)}</td>
                                             <td data-label="단가" style={{ textAlign: 'right' }}>{won(line.price)}</td>
                                             <td data-label="공급가" style={{ textAlign: 'right' }}>{won(line.gum)}</td>
@@ -1891,7 +1976,7 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
                                 </table></div>
                             </div>
                             <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '16px', alignItems: 'center' }}>
-                                <span style={{ color: '#64748b' }}>품목 {historyDetail.lines?.length || 0}건</span>
+                                <span style={{ color: '#64748b' }}>품목 {historyDetail.lines?.length || 0}건 · 품목을 누르면 최근 거래 기록을 볼 수 있습니다</span>
                                 <strong style={{ fontSize: '1.12rem' }}>
                                     공급가 {won(historyDetail.totalAmount)}원 · 부가세 {won(historyDetail.totalVat)}원 · 합계 {won(Number(historyDetail.totalAmount || 0) + Number(historyDetail.totalVat || 0))}원
                                 </strong>
@@ -1902,40 +1987,101 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
             )}
 
             {/* 품목 최근 거래 모달 */}
-            {recent && (
-                <div onClick={() => setRecent(null)}
-                    style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 3000, padding: '20px' }}>
-                    <div onClick={e => e.stopPropagation()}
-                        style={{ background: '#fff', borderRadius: '16px', padding: '24px', maxWidth: '760px', width: '100%', maxHeight: '80vh', overflowY: 'auto' }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-                            <h3 style={{ margin: 0, fontSize: '1.05rem' }}>
-                                {recent.name} <span style={{ color: '#94a3b8', fontWeight: 400 }}>({recent.code})</span> 최근 거래
-                            </h3>
-                            <button className="action-btn" onClick={() => setRecent(null)}>닫기</button>
+            {recent && (() => {
+                const allRows = recent.rows || [];
+                const visibleRows = allRows.filter(r => matchesRecentFilter(r.KIND, recentFilter));
+                const hasBigo = visibleRows.some(r => String(r.BIGO || '').trim());
+                return (
+                    <div onClick={closeRecent}
+                        style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.52)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 3100, padding: '20px' }}>
+                        <div onClick={e => e.stopPropagation()}
+                            style={{ background: '#fff', borderRadius: '14px', width: 'min(820px, 95vw)', maxHeight: '84vh', display: 'flex', flexDirection: 'column', overflow: 'hidden', boxShadow: '0 24px 60px rgba(15,23,42,.3)' }}>
+                            <div style={{ padding: '18px 22px 14px', borderBottom: '1px solid #e2e8f0', background: '#f8fafc' }}>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px' }}>
+                                    <div style={{ minWidth: 0 }}>
+                                        <h3 style={{ margin: 0, fontSize: '1.08rem', wordBreak: 'break-word' }}>
+                                            {recent.name}{recent.gyu ? ` · ${recent.gyu}` : ''} 최근 거래
+                                        </h3>
+                                        {!recent.loading && !recent.error && (
+                                            <div style={{ marginTop: '4px', fontSize: '0.84rem', color: '#64748b' }}>
+                                                {recentFilter === 'all' ? `최근 ${allRows.length}건` : `${visibleRows.length}건 / 전체 ${allRows.length}건`}
+                                            </div>
+                                        )}
+                                    </div>
+                                    <button className="action-btn" onClick={closeRecent}>닫기</button>
+                                </div>
+                                <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '12px' }}>
+                                    {RECENT_FILTERS.map(f => {
+                                        const active = recentFilter === f.key;
+                                        return (
+                                            <button
+                                                key={f.key}
+                                                type="button"
+                                                aria-pressed={active}
+                                                onClick={() => setRecentFilter(f.key)}
+                                                style={{
+                                                    border: active ? '1px solid #087960' : '1px solid #cbd5e1',
+                                                    background: active ? '#087960' : '#fff',
+                                                    color: active ? '#fff' : '#334155',
+                                                    borderRadius: '999px',
+                                                    padding: '4px 12px',
+                                                    fontSize: '0.82rem',
+                                                    fontWeight: 600,
+                                                    cursor: 'pointer',
+                                                }}>
+                                                {f.label}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+                            <div style={{ padding: '16px 22px 20px', overflow: 'hidden', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+                                {recent.loading ? (
+                                    <p style={{ color: '#64748b', margin: '24px 0', textAlign: 'center' }}>최근 거래 기록을 불러오는 중…</p>
+                                ) : recent.error ? (
+                                    <p role="alert" style={{ color: '#b91c1c', margin: '24px 0', textAlign: 'center' }}>{recent.error}</p>
+                                ) : visibleRows.length === 0 ? (
+                                    <p style={{ color: '#94a3b8', margin: '24px 0', textAlign: 'center' }}>표시할 거래 기록이 없습니다.</p>
+                                ) : (
+                                    <div className="ledger-scroll" style={{ maxHeight: '60vh' }}><table className="erp-sheet freeze-3">
+                                        <thead>
+                                            <tr>
+                                                <th>일자</th><th>구분</th><th>거래처</th>
+                                                <th style={{ textAlign: 'right' }}>수량</th><th style={{ textAlign: 'right' }}>단가</th>
+                                                <th style={{ textAlign: 'right' }}>금액</th>{hasBigo && <th>적요</th>}
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {visibleRows.map((r, i) => {
+                                                const kindNum = Number(r.KIND);
+                                                const badge = KIND_BADGE_STYLES[kindNum] || { background: '#f1f5f9', color: '#475569' };
+                                                return (
+                                                    <tr key={`${r.dDATE}-${r.dNO}-${r.EDITNO}-${i}`}>
+                                                        <td data-label="일자">{r.dDATE}</td>
+                                                        <td data-label="구분">
+                                                            <span style={{
+                                                                display: 'inline-block', padding: '2px 8px', borderRadius: '999px',
+                                                                fontSize: '0.78rem', fontWeight: 700, ...badge,
+                                                            }}>
+                                                                {KIND_LABELS[kindNum] || r.KIND}
+                                                            </span>
+                                                        </td>
+                                                        <td data-label="거래처">{r.custName || '-'}</td>
+                                                        <td data-label="수량" style={{ textAlign: 'right' }}>{Number(r.EA || 0).toLocaleString('ko-KR')}</td>
+                                                        <td data-label="단가" style={{ textAlign: 'right' }}>{won(Math.round(r.PRICE || 0))}</td>
+                                                        <td data-label="금액" style={{ textAlign: 'right' }}>{won(Math.round(r.GUM || 0))}</td>
+                                                        {hasBigo && <td data-label="적요" style={{ color: '#64748b' }}>{r.BIGO || ''}</td>}
+                                                    </tr>
+                                                );
+                                            })}
+                                        </tbody>
+                                    </table></div>
+                                )}
+                            </div>
                         </div>
-                        <div className="ledger-scroll"><table className="erp-sheet freeze-3">
-                            <thead>
-                                <tr>
-                                    <th>일자</th><th>구분</th><th>거래처</th>
-                                    <th style={{ textAlign: 'right' }}>수량</th><th style={{ textAlign: 'right' }}>단가</th><th style={{ textAlign: 'right' }}>금액</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {recent.rows.map((r, i) => (
-                                    <tr key={i}>
-                                        <td data-label="일자">{r.dDATE}</td>
-                                        <td data-label="구분">{KIND_LABELS[r.KIND] || r.KIND}</td>
-                                        <td data-label="거래처">{r.custName || r.CUST}</td>
-                                        <td data-label="수량" style={{ textAlign: 'right' }}>{Number(r.EA || 0).toLocaleString('ko-KR')}</td>
-                                        <td data-label="단가" style={{ textAlign: 'right' }}>{won(Math.round(r.PRICE || 0))}</td>
-                                        <td data-label="금액" style={{ textAlign: 'right' }}>{won(Math.round(r.GUM || 0))}</td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table></div>
                     </div>
-                </div>
-            )}
+                );
+            })()}
         </div>
     );
 };
