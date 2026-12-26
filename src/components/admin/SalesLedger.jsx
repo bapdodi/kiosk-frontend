@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { matchesSearchText } from '../../utils/search';
 import { exportTableXlsx, printTable } from '../../utils/statement';
 import { editable, number, period, send } from '../../utils/sales';
+import { buildDetailLedgerRows, detailRowsToExport } from '../../utils/salesDetail';
+import SalesDetailSheet from './SalesDetailSheet';
 import { ReceiptForm } from './SaleForms';
 
 const KINDS = { 3: '매출', 5: '입금', 11: '카드', 4: '매입', 6: '지급' };
@@ -15,7 +17,9 @@ function Ledger({ customer, close, changed }) {
   const [state, setState] = useState({});
   const [receipt, setReceipt] = useState(false);
   const [message, setMessage] = useState('');
-  const path = '/api/erp-sales/admin/ledger?' + new URLSearchParams({ customer: customer.code, ...form });
+  const [expanded, setExpanded] = useState(false);
+  const path = (expanded ? '/api/erp-sales/admin/ledger/detail?' : '/api/erp-sales/admin/ledger?')
+    + new URLSearchParams({ customer: customer.code, ...form });
   const key = path + revision;
   useEffect(() => { dialog.current.showModal(); }, []);
   useEffect(() => {
@@ -45,6 +49,26 @@ function Ledger({ customer, close, changed }) {
     refresh(v => v + 1);
   }
 
+  const displayRows = data && expanded
+    ? buildDetailLedgerRows(data.rows || [], { mode: 'ledger', opening: data.opening, closing: data.closing })
+    : [];
+  const doPrint = () => {
+    if (expanded) {
+      const exp = detailRowsToExport(displayRows, 'ledger');
+      printTable(title, `${form.from} ~ ${form.to} · 잔액 ${number(data.closing)}원`, exp.header, exp.table);
+      return;
+    }
+    printTable(title, `${form.from} ~ ${form.to} · 잔액 ${number(data.closing)}원`, header, table());
+  };
+  const doExcel = () => {
+    if (expanded) {
+      const exp = detailRowsToExport(displayRows, 'ledger');
+      exportTableXlsx(`${title}_${form.from}_${form.to}`, exp.header, exp.table);
+      return;
+    }
+    exportTableXlsx(`${title}_${form.from}_${form.to}`, header, table());
+  };
+
   return <dialog ref={dialog} className="ledger voucher" aria-label={title} onCancel={e => { if (e.target === dialog.current) { e.preventDefault(); close(); } }}>
     <header><div><small>거래처 원장 · 코드 {customer.code}{customer.tel && ` · ${customer.tel}`}</small><h2>{customer.name}</h2></div>
       <button onClick={close}>닫기 ×</button></header>
@@ -52,20 +76,27 @@ function Ledger({ customer, close, changed }) {
       {['이번 달', '지난달', '올해'].map(l => <button key={l} onClick={() => setForm(period(l))}>{l}</button>)}
       {['from', 'to'].map(k => <input key={k} type="date" aria-label={k === 'from' ? '시작일' : '종료일'} value={form[k]}
         onChange={e => e.target.value && setForm({ ...form, [k]: e.target.value })} />)}
+      <button type="button" className="detail-toggle" aria-pressed={expanded} onClick={() => setExpanded(v => !v)}>
+        {expanded ? '전표별 보기' : '전체보기'}
+      </button>
       <button onClick={() => setReceipt(true)}>입금 등록</button>
-      <button disabled={!data} onClick={() => printTable(title, `${form.from} ~ ${form.to} · 잔액 ${number(data.closing)}원`, header, table())}>인쇄</button>
-      <button disabled={!data} onClick={() => exportTableXlsx(`${title}_${form.from}_${form.to}`, header, table())}>엑셀</button>
+      <button disabled={!data} onClick={doPrint}>인쇄</button>
+      <button disabled={!data} onClick={doExcel}>엑셀</button>
     </div>
     {message && <p role="status">{message}</p>}
     {!data ? <p role="status">{error || '원장 조회 중…'}</p> : <>
-      <div className="ledger-scroll"><table className="erp-sheet text-4">
-        <thead><tr>{[...header, ''].map((t, i) => <th key={i}>{t}</th>)}</tr></thead>
-        <tbody><tr><td /><td /><td /><td>이전 잔액</td><td /><td /><td><b>{number(data.opening)}</b></td><td /></tr>
-          {data.rows.map(r => <tr key={[r.date, r.voucherNo, r.kind].join('-')}>
-            {cells(r).map((v, i) => <td key={i}>{i === 6 ? <b>{number(v)}</b> : typeof v === 'number' ? number(v) : v}</td>)}
-            <td>{[5, 11].includes(r.kind) && r.lineCount === 1 && editable(r.date) && <button onClick={() => remove(r)}>지우기</button>}</td>
-          </tr>)}</tbody>
-      </table></div>
+      {expanded ? (
+        <SalesDetailSheet displayRows={displayRows} mode="ledger" />
+      ) : (
+        <div className="ledger-scroll"><table className="erp-sheet text-4">
+          <thead><tr>{[...header, ''].map((t, i) => <th key={i}>{t}</th>)}</tr></thead>
+          <tbody><tr><td /><td /><td /><td>이전 잔액</td><td /><td /><td><b>{number(data.opening)}</b></td><td /></tr>
+            {data.rows.map(r => <tr key={[r.date, r.voucherNo, r.kind].join('-')}>
+              {cells(r).map((v, i) => <td key={i}>{i === 6 ? <b>{number(v)}</b> : typeof v === 'number' ? number(v) : v}</td>)}
+              <td>{[5, 11].includes(r.kind) && r.lineCount === 1 && editable(r.date) && <button onClick={() => remove(r)}>지우기</button>}</td>
+            </tr>)}</tbody>
+        </table></div>
+      )}
       <footer>{data.rows.length}건 <strong>잔액 {number(data.closing)}원</strong></footer>
     </>}
     {receipt && <ReceiptForm customer={{ ...customer, balance: data && form.to >= period('오늘').to ? data.closing : customer.balance }}

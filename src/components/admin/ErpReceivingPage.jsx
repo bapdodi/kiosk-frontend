@@ -254,18 +254,23 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
         return (stockAll || []).filter(item => !bound.has(String(item.CODE)));
     }, [suppliers, stockAll]);
 
+    const loadedSupplierRevRef = useRef(-1);
+
     useEffect(() => {
-        if (tab !== 'stock') return;
+        if (tab !== 'stock' || loadedSupplierRevRef.current === supplierRev) return;
         const controller = new AbortController();
         fetch('/api/erp-receiving/admin/stock/suppliers', { signal: controller.signal })
             .then(res => {
                 if (!res.ok) throw new Error();
                 return res.json();
             })
-            .then(setPurchases)
+            .then(data => {
+                loadedSupplierRevRef.current = supplierRev;
+                setPurchases(data);
+            })
             .catch(() => { if (!controller.signal.aborted) setPurchases(false); });
         return () => controller.abort();
-    }, [tab, stockAll, supplierRev]);
+    }, [tab, supplierRev]);
 
     // 구매처를 누를 때마다 바로 넣거나 뺀다(여러 곳 가능). 수동 지정 행은 purchased 가 없는 행이다.
     const toggleSupplier = async (vendor, on) => {
@@ -321,6 +326,7 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
 
     const [preview, setPreview] = useState(null);
     const [history, setHistory] = useState([]);
+    const [historyLoaded, setHistoryLoaded] = useState(false);
     const [historyFrom, setHistoryFrom] = useState(monthStartInput());
     const [historyTo, setHistoryTo] = useState(todayInput());
     const [historyQuery, setHistoryQuery] = useState('');
@@ -478,9 +484,11 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
         }
     };
 
-    // 발주 추천은 기준을 넣는 화면이 아니다. 탭을 열면 서버가 알아서 분석한다.
+    // 발주 추천·재고 조회·이전 기록은 해당 탭을 열 때만 지연 조회한다.
     useEffect(() => {
         if (tab === 'reorder' && reorder === null && !reorderBusy) loadReorder();
+        if (tab === 'stock' && stockAll === null && !stockBusy) loadStock();
+        if (tab === 'history' && !historyLoaded) loadHistory();
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [tab]);
 
@@ -497,20 +505,17 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
     const loadHistory = useCallback((from = historyFrom, to = historyTo, q = historyQuery) => {
         const query = new URLSearchParams({ from, to, kind });
         if (q.trim()) query.set('q', q.trim());
+        setHistoryLoaded(true);
         load(`/api/erp-receiving/admin/history?${query}`, setHistory, `${noun} 이력을 불러오지 못했습니다.`);
-    }, [historyFrom, historyTo, historyQuery, load, kind]);
+    }, [historyFrom, historyTo, historyQuery, load, kind, noun]);
 
     useEffect(() => {
         load('/api/erp-receiving/admin/status', setStatus, '상태를 불러오지 못했습니다.');
         load('/api/erp-receiving/admin/vendors', setVendors, '매입처 목록을 불러오지 못했습니다.');
-        if (!isOrder) loadStock();
         if (isOrder) {
             fetch('/api/erp-receiving/admin/company').then(r => r.ok ? r.json() : {}).then(c => { orderCompany = c; }).catch(() => {});
         }
-        const query = new URLSearchParams({ from: monthStartInput(), to: todayInput(), kind });
-        load(`/api/erp-receiving/admin/history?${query}`, setHistory, `${noun} 이력을 불러오지 못했습니다.`);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [load, kind, noun, isOrder]);
+    }, [load, isOrder]);
 
     // 품목 검색. 입력 중인 줄의 품명만 대상으로 한다(디바운스 250ms).
     const keyword = searchRow != null ? (rows[searchRow]?.itemName || '').trim() : '';
@@ -919,7 +924,7 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
             }
             setRows([emptyRow()]); setPreview(null); setMemo(''); setStatement(null);
             requestIdRef.current = newRequestId(); // 다음 전표는 새 멱등키로
-            loadHistory();
+            if (historyLoaded) loadHistory();
         } catch (e) {
             setError(e.message);
         } finally {
@@ -1082,7 +1087,7 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
                                 setBusy('cancelling'); setError('');
                                 try {
                                     await post(`/api/erp-receiving/admin/orders/${encodeURIComponent(saved.requestId)}/cancel`, {});
-                                    setSaved(null); loadHistory();
+                                    setSaved(null); if (historyLoaded) loadHistory();
                                 } catch (e) { setError(e.message); } finally { setBusy(''); }
                             }}>방금 발주 취소</button>
                     )}

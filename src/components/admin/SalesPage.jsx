@@ -2,8 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import './ledger.css';
 import { exportStatementXlsx, exportTableXlsx, printStatement, printTable } from '../../utils/statement';
 import { lineBody, newLine, number, period, send, toLine } from '../../utils/sales';
+import { buildDetailLedgerRows, detailRowsToExport } from '../../utils/salesDetail';
 import Balances from './SalesLedger';
 import Summary from './SalesSummary';
+import SalesDetailSheet from './SalesDetailSheet';
 import { AddedRows, ItemPicker, NewSale, ReceiptForm } from './SaleForms';
 
 const total = row => Number(row.totalAmount) + Number(row.totalVat);
@@ -213,32 +215,114 @@ function Voucher({ row, customer, close, saved }) {
 const COLUMNS = [['거래처','vendorName'],['일자','erpDate'],['No.','voucherNo'],['대표 품목','firstItem'],['행 수','lineCount'],
   ['공급가액','totalAmount'],['부가세','totalVat'],['합계','total']];
 
+function useFetchJson(path) {
+  const [state, setState] = useState({});
+  useEffect(() => {
+    if (!path) return;
+    const controller = new AbortController();
+    fetch(path, { signal: controller.signal })
+      .then(async response => {
+        if (!response.ok) {
+          const err = await response.json().catch(() => ({}));
+          throw new Error(err.error || '조회하지 못했습니다.');
+        }
+        return response.json();
+      })
+      .then(data => setState({ path, data }))
+      .catch(e => {
+        if (!controller.signal.aborted) setState({ path, error: e.message || '조회하지 못했습니다.' });
+      });
+    return () => controller.abort();
+  }, [path]);
+  return path && state.path === path ? state : {};
+}
+
 function Results({ query, customers, saved }) {
   const { data, error } = useHistory('?' + new URLSearchParams({ ...query, kind: 3 }));
   const [selected, select] = useState(null);
   const [limit, setLimit] = useState(100);
   const [sort, setSort] = useState(null);
   const [returnsOnly, setReturnsOnly] = useState(false);
-  if (!data) return <p role="status">{error ? '매출을 불러오지 못했습니다. 기간을 확인하고 다시 조회해 주세요.' : '매출 조회 중…'}</p>;
-  const rows = data.filter(row => !returnsOnly || Number(row.returnsAmount) > 0).map(row => ({ ...row, total: total(row) }));
+  const [expanded, setExpanded] = useState(false);
+  const rows = (data || []).filter(row => !returnsOnly || Number(row.returnsAmount) > 0).map(row => ({ ...row, total: total(row) }));
   if (sort) rows.sort((a,b) => sort.direction * (typeof a[sort.field] === 'number' ? a[sort.field]-b[sort.field]
     : String(a[sort.field]).localeCompare(String(b[sort.field]),'ko',{ numeric:true })));
+  const uniqueVendors = new Map(rows.map(r => [r.vendorCode, r.vendorName]));
+  const singleVendor = !returnsOnly && uniqueVendors.size === 1 ? [...uniqueVendors.keys()][0] : null;
+  const detailMode = singleVendor != null ? 'ledger' : 'sales';
+  const detailPath = expanded && data
+    ? (singleVendor != null
+      ? '/api/erp-sales/admin/ledger/detail?' + new URLSearchParams({ customer: singleVendor, from: query.from, to: query.to })
+      : '/api/erp-sales/admin/lines?' + new URLSearchParams({ from: query.from, to: query.to, q: query.q || '' }))
+    : null;
+  const detailState = useFetchJson(detailPath);
+  if (!data) return <p role="status">{error ? '매출을 불러오지 못했습니다. 기간을 확인하고 다시 조회해 주세요.' : '매출 조회 중…'}</p>;
   const sum = field => rows.reduce((v, row) => v + Number(row[field] || 0), 0);
   const net = sum('totalAmount'), returns = sum('returnsAmount'), vat = sum('totalVat');
   const header = COLUMNS.map(([label]) => label);
   const table = () => rows.map(row => [row.vendorName || String(row.vendorCode), '20'+row.erpDate, String(row.voucherNo), row.firstItem || '',
     row.lineCount, Number(row.totalAmount), Number(row.totalVat), row.total]);
+  const returnKeys = new Set(rows.map(r => `${r.erpDate}|${r.voucherNo}|${r.vendorCode}`));
+  const rawDetailRows = detailState.data
+    ? (detailMode === 'ledger'
+      ? detailState.data.rows || []
+      : (detailState.data.rows || []).filter(r => !returnsOnly || returnKeys.has(`${r.date}|${r.voucherNo}|${r.vendorCode}`)))
+    : [];
+  const displayRows = detailState.data
+    ? buildDetailLedgerRows(rawDetailRows, {
+      mode: detailMode,
+      opening: detailState.data.opening,
+      closing: detailState.data.closing,
+    })
+    : [];
+  const openFromDetail = (item) => {
+    const vc = detailMode === 'ledger' ? singleVendor : item.vendorCode;
+    const vn = detailMode === 'ledger' ? uniqueVendors.get(singleVendor) : item.vendorName;
+    select({ erpDate: item.date, voucherNo: item.voucherNo, vendorCode: vc, vendorName: vn });
+  };
+  const doPrint = () => {
+    if (expanded && detailState.data) {
+      const exp = detailRowsToExport(displayRows, detailMode);
+      const title = detailMode === 'ledger' ? `${uniqueVendors.get(singleVendor) || singleVendor} 거래처 원장` : '매출 상세';
+      printTable(title, `${query.from} ~ ${query.to} ${query.q}`, exp.header, exp.table);
+      return;
+    }
+    printTable('매출 전표', `${query.from} ~ ${query.to} ${query.q} · ${rows.length}건`, header, table());
+  };
+  const doExcel = () => {
+    if (expanded && detailState.data) {
+      const exp = detailRowsToExport(displayRows, detailMode);
+      const name = detailMode === 'ledger'
+        ? `${uniqueVendors.get(singleVendor) || singleVendor}_원장_${query.from}_${query.to}`
+        : `매출상세_${query.from}_${query.to}`;
+      exportTableXlsx(name, exp.header, exp.table);
+      return;
+    }
+    exportTableXlsx(`매출전표_${query.from}_${query.to}`, header, table());
+  };
   return <>
     <div className="ledger-stats">
       {Object.entries({'총매출':net + returns,'반품':returns,'실매출':net,'부가세':vat,'합계 · 부가세 포함':net + vat}).map(([name,value]) =>
         <div key={name}>{name}<strong>{number(value)}원</strong></div>)}
     </div>
-    <header><b>매출 전표 {number(rows.length)}건</b>
+    <header><b>{expanded ? (detailMode === 'ledger' ? `${uniqueVendors.get(singleVendor) || singleVendor} 거래처 원장` : `매출 상세 (${number(rawDetailRows.length)}행)`) : `매출 전표 ${number(rows.length)}건`}</b>
       <div className="form-row"><small>{query.from} ~ {query.to} {query.q}</small>
         <label><input type="checkbox" checked={returnsOnly} onChange={e => setReturnsOnly(e.target.checked)} /> 반품 있는 전표만</label>
-        <button onClick={() => printTable('매출 전표', `${query.from} ~ ${query.to} ${query.q} · ${rows.length}건`, header, table())}>인쇄</button>
-        <button onClick={() => exportTableXlsx(`매출전표_${query.from}_${query.to}`, header, table())}>엑셀</button></div></header>
-    {!rows.length ? <p>조건에 맞는 매출 전표가 없습니다.</p> :
+        <button type="button" className="detail-toggle" aria-pressed={expanded} onClick={() => setExpanded(v => !v)}>
+          {expanded ? '전표별 보기' : '전체보기'}
+        </button>
+        <button disabled={expanded && !detailState.data} onClick={doPrint}>인쇄</button>
+        <button disabled={expanded && !detailState.data} onClick={doExcel}>엑셀</button></div></header>
+    {expanded ? (
+      !detailState.data
+        ? <p role="status">{detailState.error || '상세 내역 조회 중…'}</p>
+        : <>
+            {detailMode === 'sales' && detailState.data.truncated && (
+              <p role="status" className="detail-notice">최근 5,000줄까지만 표시합니다. 기간이나 거래처를 좁혀 조회해 주세요.</p>
+            )}
+            <SalesDetailSheet displayRows={displayRows} mode={detailMode} onOpenVoucher={openFromDetail} />
+          </>
+    ) : !rows.length ? <p>조건에 맞는 매출 전표가 없습니다.</p> :
       <div className="ledger-scroll"><table className="erp-sheet freeze-1">
         <thead><tr>{COLUMNS.map(([label,field]) => {
           const direction = sort?.field === field ? sort.direction : 0;
@@ -252,7 +336,7 @@ function Results({ query, customers, saved }) {
           <td>{number(row.totalAmount)}</td><td>{number(row.totalVat)}</td><td><b>{number(row.total)}원</b></td>
         </tr>)}</tbody>
       </table></div>}
-    {limit < rows.length && <button onClick={() => setLimit(limit + 100)}>100건 더 보기</button>}
+    {!expanded && limit < rows.length && <button onClick={() => setLimit(limit + 100)}>100건 더 보기</button>}
     {selected && <Voucher saved={saved} row={selected} customer={customers?.find(c => c.code === selected.vendorCode)} close={() => select(null)} />}
   </>;
 }

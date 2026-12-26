@@ -111,11 +111,8 @@ function App() {
           await fetchProducts(true);
         }
 
-        if (isAuth) {
-          if (initialPath.startsWith('/admin/products')) {
-            void fetchAdminProducts();
-          }
-          await fetchOrders();
+        if (isAuth && initialPath.startsWith('/admin/products')) {
+          void fetchAdminProducts();
         }
       } catch (error) {
         console.error('Error fetching initial data:', error);
@@ -127,19 +124,6 @@ function App() {
 
     fetchInitialData();
   }, [refreshCategories]);
-
-
-  const fetchOrders = async () => {
-    try {
-      const orderRes = await fetch('/api/orders/admin');
-      if (orderRes.ok) {
-        const orderData = await orderRes.json();
-        setOrders(Array.isArray(orderData) ? orderData : []);
-      }
-    } catch {
-      console.warn('Could not fetch orders');
-    }
-  };
 
   // 상품은 1천 건 남짓이라 전체를 한 번에 받아 카테고리 필터와 검색을 모두 화면에서 처리한다.
   // 덕분에 검색은 항상 전체 상품이 대상이 되고, 서버 응답은 캐싱돼 있어 DB 를 다시 읽지 않는다.

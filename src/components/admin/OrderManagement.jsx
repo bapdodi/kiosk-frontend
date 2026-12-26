@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useOutletContext } from 'react-router-dom';
 
+import { recentOrdersFrom } from '../../hooks/useOrderNotifications';
 import { printStatement, exportStatementXlsx } from '../../utils/statement';
 import { matchesCustomerSearch } from '../../utils/search';
 import AdminSearchClearButton from './AdminSearchClearButton';
@@ -26,13 +27,41 @@ const OrderManagement = () => {
     const startDate = startDateInput ?? today;
     const endDate = endDateInput ?? today;
     const [orderSearchQuery, setOrderSearchQuery] = useState('');
+    const [rangeState, setRangeState] = useState(null);
+    const recentFrom = recentOrdersFrom();
+    const needsFullRange = !startDate || startDate < recentFrom;
+    const rangeParams = new URLSearchParams();
+    if (startDate) rangeParams.set('from', startDate);
+    if (endDate) rangeParams.set('to', endDate);
+    const rangeUrl = needsFullRange
+        ? `/api/orders/admin${rangeParams.toString() ? `?${rangeParams}` : ''}`
+        : null;
+
+    useEffect(() => {
+        if (!rangeUrl) return;
+        const controller = new AbortController();
+        fetch(rangeUrl, { signal: controller.signal })
+            .then(res => {
+                if (!res.ok) throw new Error();
+                return res.json();
+            })
+            .then(data => {
+                setRangeState({ url: rangeUrl, list: Array.isArray(data) ? data : [] });
+            })
+            .catch(() => {});
+        return () => controller.abort();
+    }, [rangeUrl]);
+
+    const activeOrders = rangeUrl && rangeState?.url === rangeUrl ? rangeState.list : orders;
+    const isRangeLoading = Boolean(rangeUrl && rangeState?.url !== rangeUrl);
 
     const deleteOrder = async (orderId) => {
         if (!window.confirm('주문 내역을 삭제하시겠습니까?')) return;
         try {
             const res = await fetch(`/api/orders/admin/${orderId}`, { method: 'DELETE' });
             if (res.ok) {
-                setOrders(orders.filter(o => o.id !== orderId));
+                setOrders(prev => prev.filter(o => o.id !== orderId));
+                setRangeState(prev => prev ? { ...prev, list: prev.list.filter(o => o.id !== orderId) } : prev);
             }
         } catch {
             alert('오류 발생');
@@ -48,7 +77,8 @@ const OrderManagement = () => {
             });
             if (res.ok) {
                 const updated = await res.json();
-                setOrders(orders.map(o => o.id === orderId ? updated : o));
+                setOrders(prev => prev.map(o => o.id === orderId ? updated : o));
+                setRangeState(prev => prev ? { ...prev, list: prev.list.map(o => o.id === orderId ? updated : o) } : prev);
             }
         } catch {
             alert('오류 발생');
@@ -61,6 +91,7 @@ const OrderManagement = () => {
             if (!res.ok) throw new Error('지급 상태를 저장하지 못했습니다.');
             const updated = await res.json();
             setOrders(prev => prev.map(o => o.id === updated.id ? updated : o));
+            setRangeState(prev => prev ? { ...prev, list: prev.list.map(o => o.id === updated.id ? updated : o) } : prev);
             setSelectedOrder(prev => prev?.id === updated.id ? updated : prev);
         } catch {
             alert('장갑 지급 상태를 저장하지 못했습니다. 다시 시도해 주세요.');
@@ -90,7 +121,7 @@ const OrderManagement = () => {
     };
 
     // 최신 주문이 맨 위에 오도록 시간 내림차순으로 정렬한다.
-    const uniqueOrders = Array.from(new Map(orders.map(order => [order.id, order])).values())
+    const uniqueOrders = Array.from(new Map(activeOrders.map(order => [order.id, order])).values())
         .sort((a, b) => new Date(b.timestamp || 0) - new Date(a.timestamp || 0));
 
     // 가장 마지막에 들어온 주문 한 건만 하이라이트한다 (필터와 무관하게 전체 기준).
@@ -226,7 +257,7 @@ const OrderManagement = () => {
                     </div>
                     <div className="admin-stat-card">
                         <span>검색 결과 합계</span>
-                        <strong>{filteredOrders.reduce((sum, o) => sum + (o.status !== 'cancelled' ? o.totalAmount : 0), 0).toLocaleString()}원</strong>
+                        <strong>{isRangeLoading ? '조회 중…' : `${filteredOrders.reduce((sum, o) => sum + (o.status !== 'cancelled' ? o.totalAmount : 0), 0).toLocaleString()}원`}</strong>
                     </div>
                 </div>
             </div>

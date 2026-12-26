@@ -8,6 +8,19 @@ const IDLE_POLL_MS = 60000;
 const STALE_AFTER_MS = 45000;
 // SSE 가 끊겼거나 신호(ping)가 끊겼으면 이 주기로 점검해 다시 연결한다.
 const RECONNECT_CHECK_MS = 60000;
+// 초기 마운트·SSE connected·focus/visibilitychange 중복 호출 방지 간격.
+const DEDUPE_MS = 2000;
+
+/** 기본 실시간 감시/목록 조회 시작일(오늘 포함 최근 7일, 브라우저 로컬 YYYY-MM-DD). */
+export const recentOrdersFrom = () => {
+    const d = new Date();
+    d.setDate(d.getDate() - 6);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+const orderFingerprint = (list) => list
+    .map(o => `${o.id}:${o.status}:${o.totalAmount}:${o.stampRewardRedeemed ? 1 : 0}:${o.items?.length ?? 0}`)
+    .join('|');
 
 /**
  * 관리자 화면 전체에서 새 주문을 감지한다.
@@ -32,6 +45,8 @@ const useOrderNotifications = ({ orders, setOrders }) => {
     const hasLoadedOnceRef = useRef(false);
     const streamConnectedRef = useRef(false);
     const lastStreamSignalRef = useRef(0);
+    const inFlightRef = useRef(false);
+    const lastFetchedAtRef = useRef(0);
 
     useEffect(() => {
         ordersRef.current = orders;
@@ -80,9 +95,13 @@ const useOrderNotifications = ({ orders, setOrders }) => {
         });
     }, [playOrderSound]);
 
-    const fetchOrders = useCallback(async ({ notify = true } = {}) => {
+    const fetchOrders = useCallback(async ({ notify = true, force = false } = {}) => {
+        if (!force && (inFlightRef.current || Date.now() - lastFetchedAtRef.current < DEDUPE_MS)) {
+            return;
+        }
+        inFlightRef.current = true;
         try {
-            const res = await fetch('/api/orders/admin');
+            const res = await fetch(`/api/orders/admin?from=${recentOrdersFrom()}`);
             if (!res.ok) {
                 setFetchError(`주문 목록을 불러오지 못했습니다 (HTTP ${res.status})`);
                 return;
@@ -90,6 +109,7 @@ const useOrderNotifications = ({ orders, setOrders }) => {
 
             const fetchedOrders = await res.json();
             if (!Array.isArray(fetchedOrders)) return;
+            lastFetchedAtRef.current = Date.now();
             setFetchError('');
 
             const currentOrders = ordersRef.current;
@@ -102,13 +122,15 @@ const useOrderNotifications = ({ orders, setOrders }) => {
 
             hasLoadedOnceRef.current = true;
 
-            if (JSON.stringify(currentOrders) !== JSON.stringify(fetchedOrders)) {
+            if (orderFingerprint(currentOrders) !== orderFingerprint(fetchedOrders)) {
                 ordersRef.current = fetchedOrders;
                 setOrders(fetchedOrders);
             }
         } catch (err) {
             setFetchError('주문 목록 조회에 실패했습니다. 네트워크를 확인해 주세요.');
             console.error('Failed to fetch orders', err);
+        } finally {
+            inFlightRef.current = false;
         }
     }, [announce, setOrders]);
 
@@ -148,7 +170,7 @@ const useOrderNotifications = ({ orders, setOrders }) => {
                 }
                 announce(1, customerName);
                 // 목록 자체는 서버 기준으로 다시 맞춘다.
-                fetchOrders({ notify: false });
+                fetchOrders({ notify: false, force: true });
             });
 
             source.onerror = () => {

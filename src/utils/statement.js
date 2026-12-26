@@ -1,5 +1,4 @@
-// 거래명세서 생성/인쇄 유틸
-import * as XLSX from 'xlsx';
+// 거래명세서 생성/인쇄 유틸 (xlsx 는 엑셀 내보내기 시점에만 지연 로드해 초기 번들을 줄인다)
 
 const SUPPLIER_NAME = '동광배관자재';
 
@@ -227,7 +226,8 @@ export const printHtml = (html) => {
 /**
  * 거래명세서를 엑셀(.xlsx) 파일로 내려받는다.
  */
-export const exportStatementXlsx = (order) => {
+export const exportStatementXlsx = async (order) => {
+    const XLSX = await import('xlsx');
     const rows = order.rows || buildStatementRows(order.items || []);
     const { showVat, supplyAmount, vatAmount, total } = computeStatementAmounts(order, rows);
 
@@ -261,7 +261,8 @@ thead{display:table-header-group}tr{break-inside:avoid}.n{text-align:right;white
 <tbody>${rows.map((row) => `<tr>${row.map((v) => typeof v === 'number' ? `<td class="n">${won(v)}</td>` : `<td>${escapeHtml(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></body></html>`);
 
 /** 표 하나를 엑셀 파일로 내려받는다. */
-export const exportTableXlsx = (fileName, header, rows) => {
+export const exportTableXlsx = async (fileName, header, rows) => {
+    const XLSX = await import('xlsx');
     const wb = XLSX.utils.book_new();
     const ws = XLSX.utils.aoa_to_sheet([header, ...rows]);
     ws['!cols'] = header.map((h) => ({ wch: Math.max(12, h.length * 2) }));
