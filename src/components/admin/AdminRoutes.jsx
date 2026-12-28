@@ -6,6 +6,7 @@ import CashLedgerPage from './CashLedgerPage';
 import CategoryManagement from './CategoryManagement';
 import ErpBakImportPage from './ErpBakImportPage';
 import ErpReceivingPage from './ErpReceivingPage';
+import FaxInboxPage from './FaxInboxPage';
 import OrderManagement from './OrderManagement';
 import ProductForm from './ProductForm';
 import ProductManagement from './ProductManagement';
@@ -33,6 +34,7 @@ export default function AdminRoutes(layoutProps) {
         <Route path="erp-receiving" element={<ErpReceivingPage key="receive" />} />
         <Route path="erp-order" element={<ErpReceivingPage key="order" mode="order" />} />
         <Route path="cash-ledger" element={<CashLedgerPage />} />
+        <Route path="faxes" element={<FaxInboxPage />} />
         <Route path="voice-logs" element={<VoiceLogPage />} />
         <Route path="search-logs" element={<SearchLogPage />} />
         <Route path="assistant" element={<Navigate to="/admin/orders" replace />} />

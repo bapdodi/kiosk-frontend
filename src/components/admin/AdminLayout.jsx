@@ -152,6 +152,14 @@ const AdminLayout = ({
                         <span style={{ fontSize: '1.2rem' }}>💰</span>
                         <span style={{ fontWeight: 600 }}>금전 출납부</span>
                     </NavLink>
+                    <NavLink
+                        to="/admin/faxes"
+                        className={({ isActive }) => `admin-nav-item ${isActive ? 'active' : ''}`}
+                        style={{ textDecoration: 'none' }}
+                    >
+                        <span style={{ fontSize: '1.2rem' }}>📠</span>
+                        <span style={{ fontWeight: 600 }}>팩스 수신함</span>
+                    </NavLink>
                 </nav>
             </aside>
 
