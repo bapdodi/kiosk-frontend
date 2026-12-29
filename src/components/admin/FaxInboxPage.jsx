@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { describeResponseError } from '../../utils/apiError';
+import FaxPages from './FaxPages';
 
 const API = '/api/faxes/admin';
 
@@ -132,7 +133,6 @@ export default function FaxInboxPage() {
     };
 
     const fileUrl = selected ? `${API}/${selected.id}/file` : '';
-    const isImage = selected?.contentType?.startsWith('image/');
 
     return (
         <div className="ledger">
@@ -328,21 +328,8 @@ export default function FaxInboxPage() {
                                     </button>
                                 </div>
                             </div>
-                            <div style={{ flex: 1, minHeight: '64vh', background: '#f8fafc', display: 'flex' }}>
-                                {isImage ? (
-                                    <img
-                                        src={fileUrl}
-                                        alt={selected.filename}
-                                        style={{ maxWidth: '100%', maxHeight: '72vh', margin: 'auto', objectFit: 'contain' }}
-                                    />
-                                ) : (
-                                    <iframe
-                                        key={selected.id}
-                                        src={fileUrl}
-                                        title={selected.filename}
-                                        style={{ width: '100%', height: '68vh', border: 'none' }}
-                                    />
-                                )}
+                            <div style={{ maxHeight: '72vh', overflow: 'auto', background: '#f8fafc' }}>
+                                <FaxPages key={selected.id} faxId={selected.id} />
                             </div>
                         </>
                     )}
