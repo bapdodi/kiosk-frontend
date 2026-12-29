@@ -5,10 +5,11 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { describeError, describeResponseError } from '../../utils/apiError';
 import { matchesCustomerSearch, matchesSearchText } from '../../utils/search';
 import AdminSearchClearButton from './AdminSearchClearButton';
+import FaxPages from './FaxPages';
 
 // 거래명세서 올리기: 서버(ErpStatementService)가 읽은 거래처·품목 줄로 격자를 채운다.
 // 품목이 미정인 줄은 노란색이고, 사람이 고른 뒤 기존 미리보기 → 저장 흐름을 그대로 탄다.
-// TODO: 원본 PDF 를 옆에 띄워 대조하게 하고, 명세서 합계와 다르면 빨간색으로 보여 준다.
+// TODO: 올린 원본 PDF 도 팩스처럼 옆에 띄워 대조하게 하고, 명세서 합계와 다르면 빨간색으로 보여 준다.
 const KIND_LABELS = { 1: '현금매출', 2: '현금매입', 3: '매출', 4: '매입', 10: '재고조정', 13: '발주', 14: '견적' };
 const KIND_BADGE_STYLES = {
     1: { background: '#fee2e2', color: '#991b1b' },
@@ -1194,8 +1195,9 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
                     {statement?.faxId && (
                         <details open style={{ marginBottom: '14px' }}>
                             <summary style={{ cursor: 'pointer', fontWeight: 700, marginBottom: '6px' }}>받은 팩스 원본 (아래 줄과 대조하세요)</summary>
-                            <iframe src={`/api/faxes/admin/${statement.faxId}/file#view=FitH&navpanes=0`} title="받은 팩스 원본"
-                                style={{ width: '100%', height: '46vh', border: '1px solid #dce3eb', borderRadius: '8px' }} />
+                            <div style={{ maxHeight: '46vh', overflow: 'auto', border: '1px solid #dce3eb', borderRadius: '8px' }}>
+                                <FaxPages key={statement.faxId} faxId={statement.faxId} />
+                            </div>
                         </details>
                     )}
 
