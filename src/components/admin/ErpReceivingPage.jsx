@@ -336,7 +336,7 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
     const [busy, setBusy] = useState('');            // '' | 'searching' | 'previewing' | 'saving' | 'cancelling'
     const [error, setError] = useState('');
     const [saved, setSaved] = useState(null);
-    const [statement, setStatement] = useState(null);  // { drafts, index, notice } 명세서에서 읽은 초안
+    const [statement, setStatement] = useState(null);  // { drafts, index, notice, faxId } 명세서에서 읽은 초안
 
     // 폼 1회당 하나. 더블클릭이나 네트워크 재시도가 전표를 두 번 만들지 못하게 하는 멱등키다.
     const requestIdRef = useRef(newRequestId());
@@ -691,21 +691,18 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
         return notes;
     };
 
-    const uploadStatement = async (files) => {
-        if (!files?.length) return;
+    /** request 는 초안을 받아 오는 fetch. 파일 올리기와 팩스 수신함이 같은 격자를 채운다. */
+    const loadStatement = async (request, faxId = null) => {
         setBusy('reading'); setError(''); setStatement(null);
         try {
-            const form = new FormData();
-            // 여러 장을 한 요청으로 보내야 백엔드가 같은 거래처·같은 날짜 장을 한 전표로 묶는다.
-            for (const file of files) form.append('file', file);
-            const res = await fetch('/api/erp-receiving/admin/statement', { method: 'POST', body: form });
+            const res = await request();
             if (!res.ok) throw new Error(await readError(res));
             const data = await res.json();
             if (!data.drafts?.length || !data.drafts.some(d => d.lines.length)) {
                 throw new Error('명세서에서 품목 줄을 찾지 못했습니다. 사진이 흐리거나 표가 잘렸는지 확인하세요.');
             }
             const drafts = data.drafts.filter(d => d.lines.length);
-            setStatement({ drafts, index: 0, notice: applyDraft(drafts[0]) });
+            setStatement({ drafts, index: 0, notice: applyDraft(drafts[0]), faxId });
         } catch (e) {
             setError(describeError(e, '명세서를 읽지 못했습니다.'));
         } finally {
@@ -713,6 +710,24 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
             if (statementInputRef.current) statementInputRef.current.value = '';
         }
     };
+
+    const uploadStatement = (files) => {
+        if (!files?.length) return;
+        const form = new FormData();
+        // 여러 장을 한 요청으로 보내야 백엔드가 같은 거래처·같은 날짜 장을 한 전표로 묶는다.
+        for (const file of files) form.append('file', file);
+        loadStatement(() => fetch('/api/erp-receiving/admin/statement', { method: 'POST', body: form }));
+    };
+
+    // 팩스 수신함의 [입고로 넣기]. 입고 가능 기간(status)을 알아야 일자를 맞게 채우므로 그 뒤에 연다.
+    const pendingFaxId = location.state?.faxId;
+    useEffect(() => {
+        if (!pendingFaxId || !status) return;
+        navigate(location.pathname, { replace: true, state: null });  // 새로고침이 같은 팩스를 다시 채우지 않게
+        setTab('entry');
+        loadStatement(() => fetch(`/api/erp-receiving/admin/statement/fax/${pendingFaxId}`), pendingFaxId);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [pendingFaxId, status]);
 
     const pickDraft = (index) => {
         setStatement(s => ({ ...s, index, notice: applyDraft(s.drafts[index]) }));
@@ -921,6 +936,10 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
             if (!isOrder && !result.duplicate && pairs.length) {
                 post('/api/erp-receiving/admin/statement/learn', { vendorCode, bizNo: draft?.bizNo || '', pairs })
                     .catch(e => console.warn('명세서 학습 실패', e));
+            }
+            if (statement?.faxId) {
+                fetch(`/api/faxes/admin/${statement.faxId}/entered`, { method: 'POST' })
+                    .catch(e => console.warn('팩스 입고 표시 실패', e));
             }
             setRows([emptyRow()]); setPreview(null); setMemo(''); setStatement(null);
             requestIdRef.current = newRequestId(); // 다음 전표는 새 멱등키로
@@ -1170,6 +1189,14 @@ const ErpReceivingPage = ({ mode = 'receive' }) => {
                         <ul style={{ margin: '0 0 12px', padding: '8px 14px 8px 28px', background: '#fffbeb', border: '1px solid #fcd34d', borderRadius: '8px', fontSize: '0.9rem', color: '#92400e' }}>
                             {statement.notice.map(n => <li key={n}>{n}</li>)}
                         </ul>
+                    )}
+
+                    {statement?.faxId && (
+                        <details open style={{ marginBottom: '14px' }}>
+                            <summary style={{ cursor: 'pointer', fontWeight: 700, marginBottom: '6px' }}>받은 팩스 원본 (아래 줄과 대조하세요)</summary>
+                            <iframe src={`/api/faxes/admin/${statement.faxId}/file#view=FitH&navpanes=0`} title="받은 팩스 원본"
+                                style={{ width: '100%', height: '46vh', border: '1px solid #dce3eb', borderRadius: '8px' }} />
+                        </details>
                     )}
 
                     {/* ── 전표 머리 ── */}
