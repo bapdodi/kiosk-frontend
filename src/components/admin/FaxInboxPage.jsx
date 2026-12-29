@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { describeResponseError } from '../../utils/apiError';
 
 const API = '/api/faxes/admin';
@@ -24,7 +25,20 @@ function formatDateTime(fax) {
     }
 }
 
+const MAX_READ_ATTEMPTS = 3; // 백엔드 FaxStatementService.MAX_ATTEMPTS 와 같다
+const isUnread = (fax) => !fax.statementKind && fax.statementAttempts < MAX_READ_ATTEMPTS;
+
+/** 팩스를 읽은 결과 표시. [문구, 글자색, 배경색] */
+function statementBadge(fax) {
+    if (fax.statementEnteredAt) return ['입고함', '#475569', '#e2e8f0'];
+    if (fax.statementKind === 'statement') return ['거래명세표', '#065f46', '#d1fae5'];
+    if (fax.statementKind === 'ledger') return ['월 내역서', '#92400e', '#fef3c7'];
+    if (fax.statementKind) return ['기타', '#475569', '#f1f5f9'];
+    return isUnread(fax) ? ['읽기 대기', '#1e40af', '#dbeafe'] : ['읽기 실패', '#b91c1c', '#fee2e2'];
+}
+
 export default function FaxInboxPage() {
+    const navigate = useNavigate();
     const [faxes, setFaxes] = useState([]);
     const [selectedId, setSelectedId] = useState(null);
     const [query, setQuery] = useState('');
@@ -55,6 +69,30 @@ export default function FaxInboxPage() {
     useEffect(() => {
         fetchFaxes();
     }, [fetchFaxes]);
+
+    // 서버가 뒤에서 읽는 동안에만 목록을 다시 받아 표시를 갱신한다.
+    const hasUnread = faxes.some(isUnread);
+    useEffect(() => {
+        if (!hasUnread) return undefined;
+        const timer = window.setInterval(fetchFaxes, 15000);
+        return () => window.clearInterval(timer);
+    }, [hasUnread, fetchFaxes]);
+
+    const openReceiving = (fax) => {
+        if (fax.statementEnteredAt && !window.confirm('이미 입고 전표를 저장한 팩스입니다. 다시 넣으면 재고가 두 번 잡힙니다. 계속할까요?')) return;
+        navigate('/admin/erp-receiving', { state: { faxId: fax.id } });
+    };
+
+    const handleReread = async (fax) => {
+        setError('');
+        try {
+            const res = await fetch(`${API}/${fax.id}/reread`, { method: 'POST' });
+            if (!res.ok) throw new Error(await describeResponseError(res, '다시 읽기를 요청하지 못했습니다.'));
+            await fetchFaxes();
+        } catch (err) {
+            setError(err.message || '다시 읽기를 요청하지 못했습니다.');
+        }
+    };
 
     const filtered = useMemo(() => {
         const q = query.trim().toLowerCase();
@@ -157,6 +195,7 @@ export default function FaxInboxPage() {
                         ) : (
                             filtered.map((fax) => {
                                 const isActive = selected?.id === fax.id;
+                                const [badge, badgeColor, badgeBackground] = statementBadge(fax);
                                 return (
                                     <button
                                         key={fax.id}
@@ -185,8 +224,11 @@ export default function FaxInboxPage() {
                                                 {fax.pages ? `${fax.pages}매 · ` : ''}{formatBytes(fax.sizeBytes)}
                                             </span>
                                         </div>
-                                        <div style={{ fontSize: '0.85rem', color: '#475569' }}>
+                                        <div style={{ fontSize: '0.85rem', color: '#475569', display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
                                             {formatDateTime(fax)}
+                                            <span style={{ padding: '1px 8px', borderRadius: '999px', fontWeight: 700, fontSize: '0.78rem', color: badgeColor, background: badgeBackground }}>
+                                                {badge}
+                                            </span>
                                         </div>
                                         <div style={{ fontSize: '0.8rem', color: '#64748b', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                                             {fax.filename}
@@ -230,6 +272,15 @@ export default function FaxInboxPage() {
                                     </div>
                                 </div>
                                 <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                                    {selected.statementKind === 'statement' && (
+                                        <button type="button" onClick={() => openReceiving(selected)}
+                                            style={{ background: '#087960', borderColor: '#087960', color: 'white' }}>
+                                            입고로 넣기
+                                        </button>
+                                    )}
+                                    {!isUnread(selected) && (
+                                        <button type="button" onClick={() => handleReread(selected)}>다시 읽기</button>
+                                    )}
                                     <a
                                         href={fileUrl}
                                         target="_blank"
