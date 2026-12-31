@@ -215,6 +215,13 @@ function Voucher({ row, customer, close, saved }) {
 const COLUMNS = [['거래처','vendorName'],['일자','erpDate'],['No.','voucherNo'],['대표 품목','firstItem'],['행 수','lineCount'],
   ['공급가액','totalAmount'],['부가세','totalVat'],['합계','total']];
 
+const SEARCH_FIELDS = [
+  { key: 'vendor', label: '상호', placeholder: '상호 검색' },
+  { key: 'item', label: '품명', placeholder: '품명 검색' },
+  { key: 'gyu', label: '규격', placeholder: '규격 검색' },
+  { key: 'all', label: '전체', placeholder: '상호, 품명, 규격 검색' },
+];
+
 function useFetchJson(path) {
   const [state, setState] = useState({});
   useEffect(() => {
@@ -248,14 +255,20 @@ function Results({ query, customers, saved }) {
   if (sort) rows.sort((a,b) => sort.direction * (typeof a[sort.field] === 'number' ? a[sort.field]-b[sort.field]
     : String(a[sort.field]).localeCompare(String(b[sort.field]),'ko',{ numeric:true })));
   const uniqueVendors = new Map(rows.map(r => [r.vendorCode, r.vendorName]));
-  const singleVendor = !returnsOnly && uniqueVendors.size === 1 ? [...uniqueVendors.keys()][0] : null;
+  const singleVendor = !returnsOnly
+    && (!query.q?.trim() || query.searchBy === 'vendor' || query.searchBy === 'all')
+    && uniqueVendors.size === 1
+    ? [...uniqueVendors.keys()][0]
+    : null;
   const detailMode = singleVendor != null ? 'ledger' : 'sales';
   const detailPath = expanded && data
     ? (singleVendor != null
       ? '/api/erp-sales/admin/ledger/detail?' + new URLSearchParams({ customer: singleVendor, from: query.from, to: query.to })
-      : '/api/erp-sales/admin/lines?' + new URLSearchParams({ from: query.from, to: query.to, q: query.q || '' }))
+      : '/api/erp-sales/admin/lines?' + new URLSearchParams({ from: query.from, to: query.to, q: query.q || '', searchBy: query.searchBy || 'vendor' }))
     : null;
   const detailState = useFetchJson(detailPath);
+  const activeField = SEARCH_FIELDS.find(f => f.key === query.searchBy)?.label || '상호';
+  const searchSummary = query.q?.trim() ? ` · ${activeField}: ${query.q.trim()}` : '';
   if (!data) return <p role="status">{error ? '매출을 불러오지 못했습니다. 기간을 확인하고 다시 조회해 주세요.' : '매출 조회 중…'}</p>;
   const sum = field => rows.reduce((v, row) => v + Number(row[field] || 0), 0);
   const net = sum('totalAmount'), returns = sum('returnsAmount'), vat = sum('totalVat');
@@ -284,10 +297,10 @@ function Results({ query, customers, saved }) {
     if (expanded && detailState.data) {
       const exp = detailRowsToExport(displayRows, detailMode);
       const title = detailMode === 'ledger' ? `${uniqueVendors.get(singleVendor) || singleVendor} 거래처 원장` : '매출 상세';
-      printTable(title, `${query.from} ~ ${query.to} ${query.q}`, exp.header, exp.table);
+      printTable(title, `${query.from} ~ ${query.to}${searchSummary}`, exp.header, exp.table);
       return;
     }
-    printTable('매출 전표', `${query.from} ~ ${query.to} ${query.q} · ${rows.length}건`, header, table());
+    printTable('매출 전표', `${query.from} ~ ${query.to}${searchSummary} · ${rows.length}건`, header, table());
   };
   const doExcel = () => {
     if (expanded && detailState.data) {
@@ -306,7 +319,7 @@ function Results({ query, customers, saved }) {
         <div key={name}>{name}<strong>{number(value)}원</strong></div>)}
     </div>
     <header><b>{expanded ? (detailMode === 'ledger' ? `${uniqueVendors.get(singleVendor) || singleVendor} 거래처 원장` : `매출 상세 (${number(rawDetailRows.length)}행)`) : `매출 전표 ${number(rows.length)}건`}</b>
-      <div className="form-row"><small>{query.from} ~ {query.to} {query.q}</small>
+      <div className="form-row"><small>{query.from} ~ {query.to}{searchSummary}</small>
         <label><input type="checkbox" checked={returnsOnly} onChange={e => setReturnsOnly(e.target.checked)} /> 반품 있는 전표만</label>
         <button type="button" className="detail-toggle" aria-pressed={expanded} onClick={() => setExpanded(v => !v)}>
           {expanded ? '전표별 보기' : '전체보기'}
@@ -345,7 +358,7 @@ const TABS = { vouchers: '매출 전표', balances: '거래처·미수금', summ
 
 export default function SalesPage() {
   const [tab, setTab] = useState('vouchers');
-  const [form, setForm] = useState(() => ({ ...period('오늘'), q: '' }));
+  const [form, setForm] = useState(() => ({ ...period('오늘'), searchBy: 'vendor', q: '' }));
   const [query, setQuery] = useState(form);
   const [revision, refresh] = useState(0);
   const [notice, setNotice] = useState('');
@@ -379,7 +392,22 @@ export default function SalesPage() {
         <button type="button" key={label} onClick={() => search({...form,...period(label)})}>{label}</button>)}</div>
       <div>{['from','to'].map(key => <input key={key} type="date" required aria-label={key === 'from' ? '시작일' : '종료일'}
         min={key === 'to' ? form.from : '2000-01-01'} max="2099-12-31" value={form[key]} onChange={e => setForm({...form,[key]:e.target.value})} />)}</div>
-      {tab === 'vouchers' && <input type="search" placeholder="거래처, 품명, 규격 검색" aria-label="전표 검색" value={form.q} onChange={e => setForm({...form,q:e.target.value})} />}
+      {tab === 'vouchers' && <>
+        <select
+          aria-label="검색 기준"
+          value={form.searchBy}
+          onChange={e => setForm({ ...form, searchBy: e.target.value })}
+        >
+          {SEARCH_FIELDS.map(f => <option key={f.key} value={f.key}>{f.label}</option>)}
+        </select>
+        <input
+          type="search"
+          placeholder={SEARCH_FIELDS.find(f => f.key === form.searchBy)?.placeholder || '검색'}
+          aria-label="전표 검색"
+          value={form.q}
+          onChange={e => setForm({ ...form, q: e.target.value })}
+        />
+      </>}
       <button type="submit">조회</button>
     </form>}
     {notice && <p role="status">{notice}</p>}
